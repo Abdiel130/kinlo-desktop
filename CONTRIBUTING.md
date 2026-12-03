@@ -59,6 +59,25 @@ cargo test
 4. Abre el PR llenando la plantilla.
 5. CI (Linux y Windows) y el CLA deben quedar en verde.
 
+## Publicar una versión (mantenedor)
+
+1. `./up-version.sh` y commit.
+2. Tag `vX.Y.Z` y push del tag: el workflow *Release* revisa que el tag
+   coincida con `Cargo.toml` y con el CHANGELOG, pasa formato, clippy y
+   pruebas en Linux y Windows, compila y crea el release con las notas del
+   CHANGELOG.
+
+Las versiones `0.x` todavía no son estables: el workflow las verifica y compila,
+pero no publica nada. El release se crea a partir de la `1.0.0`.
+
+Lo que se publica:
+
+| Archivo | Para |
+|---|---|
+| `kinlo-windows-x86_64.exe` | Windows 10 u 11 |
+| `kinlo-linux-x86_64.tar.gz` | Ubuntu 22.04+ y Debian 12+; se compila en Ubuntu 22.04 para no exigir una glibc más nueva |
+| `checksums.txt` | Sumas SHA-256 de los anteriores |
+
 ## Licencia de tus aportes
 
 El proyecto se distribuye bajo GPL-3.0-only. Al firmar el CLA conservas el

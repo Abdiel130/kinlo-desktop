@@ -5,7 +5,7 @@ Android: control total de Spotify (me gusta, playlists, cola, búsqueda),
 notificaciones, portapapeles y archivos. **Solo en tu red local y solo mientras
 el celular está cerca.**
 
-Versión actual: **0.0.1**
+Versión actual: **0.0.2**
 
 > Estado: esqueleto inicial. Ver el [roadmap](docs/roadmap.md).
 
@@ -18,6 +18,24 @@ Versión actual: **0.0.1**
 - **Sin credenciales en la PC:** el token de Spotify vive solo en el celular.
 - **Un solo archivo:** `kinlo.exe` o `kinlo`, sin instalador ni permisos de
   administrador.
+
+## Sistemas compatibles
+
+| PC | Celular |
+|---|---|
+| Windows 10 u 11 (64 bits) | Android 12 o superior |
+| Ubuntu 22.04+ o Debian 12+ (x86_64) | |
+
+En Linux el binario viene en `kinlo-linux-x86_64.tar.gz`; al descomprimirlo ya
+tiene permiso de ejecución:
+
+```bash
+tar -xzf kinlo-linux-x86_64.tar.gz
+./kinlo
+```
+
+Las versiones 0.x se prueban pero todavía no se publican: la primera descarga
+llegará con la 1.0.
 
 ## Repositorios
 

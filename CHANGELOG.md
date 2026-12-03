@@ -7,6 +7,33 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-02
+
+Kinlo escritorio deja claro en qué PCs funciona y llegará más fácil de usar
+en Linux. El binario de Linux ahora corre también en distribuciones que no
+son las más nuevas, como Ubuntu 22.04 y Debian 12, y viene listo para
+abrirse sin pasos extra. La documentación explica qué sistemas son
+compatibles y cómo se publica cada versión.
+
+### Added
+- **Sistemas compatibles a la vista**: el README indica que Kinlo corre en
+  Windows 10 u 11, en Ubuntu 22.04 o superior y en Debian 12 o superior, y
+  que el celular necesita Android 12 o superior.
+- **Guía para publicar versiones**: la guía para contribuir explica cómo se
+  libera una versión, qué archivos se publican y que las versiones 0.x se
+  prueban pero todavía no se publican.
+
+### Changed
+- **Linux compatible con más distribuciones**: el binario se compila sobre
+  una base más antigua, así que ya no exige el sistema más reciente y abre
+  en Ubuntu 22.04+ y Debian 12+. Las pruebas automáticas corren en ese mismo
+  sistema para revisar exactamente lo que se publica.
+- **Linux listo para ejecutar**: el binario se entrega en un `.tar.gz` que
+  conserva el permiso de ejecución; basta con descomprimirlo y abrir
+  `./kinlo`, sin tener que darle permisos a mano.
+- **Releases más estrictos**: antes de publicar una versión también se
+  revisa el formato del código, igual que en cada cambio.
+
 ## [0.0.1] - 2026-12-02
 
 Primera versión de Kinlo para escritorio: la base sobre la que se construirá
