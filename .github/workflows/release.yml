@@ -16,7 +16,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: El tag coincide con la versión
         run: |
           want="v$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)"
@@ -44,7 +44,7 @@ jobs:
           # runner.
           - { os: windows-latest, bin: kinlo.exe, asset: kinlo-windows-x86_64.exe }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Dependencias de Linux
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-dev
@@ -77,7 +77,7 @@ jobs:
     if: ${{ !startsWith(github.ref_name, 'v0.') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
           path: dist
