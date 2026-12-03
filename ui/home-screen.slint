@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Tablero: el celular activo, cómo está la conexión y sus ajustes. Puede haber varios celulares
+// vinculados, pero el tablero se centra en uno; arriba, un selector cambia de celular.
+
+import { Theme, Type, Space, Radius, Motion } from "theme.slint";
+import { PhoneItem, LinkStatus, SearchHint, PresenceMode } from "types.slint";
+import { LinkRings } from "components/link-rings.slint";
+import { Pulse, HeartbeatDot } from "components/pulse.slint";
+import { Rise, Label, Lip } from "components/decor.slint";
+import { Pill, Switch, Segment } from "components/controls.slint";
+
+// Un celular en el selector: punto de presencia y nombre.
+component PhoneChip {
+    in property <string> name;
+    in property <bool> active;
+    in property <bool> connected;
+    callback clicked();
+
+    min-width: row.preferred-width;
+    height: 30px;
+
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.active ? Theme.surface-raised : touch.has-hover ? Theme.surface : transparent;
+        border-width: 1px;
+        border-color: root.active ? Theme.hairline : transparent;
+        animate background { duration: Motion.micro; }
+    }
+
+    row := HorizontalLayout {
+        padding-left: Space.s3;
+        padding-right: Space.s4;
+        spacing: Space.s2;
+        VerticalLayout {
+            alignment: center;
+            HeartbeatDot {
+                size: 6px;
+                alive: root.connected;
+                color: root.connected ? Theme.mint-signal : Theme.text-lo;
+            }
+        }
+        Text {
+            text: root.name;
+            font-size: Type.small;
+            font-weight: root.active ? 600 : 500;
+            color: root.active ? Theme.text-hi : Theme.text-mid;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Dato técnico del celular en mono.
+component Fact {
+    in property <string> title;
+    in property <string> value;
+    in property <bool> lit;
+
+    VerticalLayout {
+        spacing: Space.s1;
+        Label {
+            text: root.title;
+        }
+        Text {
+            text: root.value;
+            font-size: Type.small;
+            font-weight: 500;
+            color: root.lit ? Theme.mint : Theme.text-hi;
+        }
+    }
+}
+
+// Fila de ajuste: título, explicación y su control a la derecha.
+component SettingRow {
+    in property <string> title;
+    in property <string> detail;
+
+    HorizontalLayout {
+        spacing: Space.s5;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: Type.small;
+                font-weight: 500;
+                color: Theme.text-hi;
+            }
+            Text {
+                text: root.detail;
+                font-size: 12px;
+                color: Theme.text-mid;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+}
+
+export component HomeScreen {
+    in property <bool> shown;
+    in property <[PhoneItem]> phones;
+    in property <int> active;
+
+    callback select(int);
+    callback retry(int);
+    // El celular pide escanear el código: volver a mostrarlo.
+    callback show-code();
+    callback pair-another();
+    callback unlink(int);
+    callback set-sweep(int, bool);
+    callback set-presence(int, PresenceMode);
+
+    private property <PhoneItem> phone: root.phones[root.active];
+    private property <bool> connected: phone.status == LinkStatus.connected;
+
+    // ── Selector de celular: solo si hay más de uno ──────────────────────────────────────────
+    Rise {
+        x: Space.s10;
+        y: Space.s4 + 4px;
+        shown: root.shown && root.phones.length > 1;
+        index: 0;
+        HorizontalLayout {
+            spacing: Space.s1;
+            for item[i] in root.phones: PhoneChip {
+                name: item.name;
+                active: i == root.active;
+                connected: item.status == LinkStatus.connected;
+                clicked => {
+                    root.select(i);
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        x: (root.width - self.width) / 2;
+        width: min(620px, root.width - Space.s10 * 2);
+        padding-top: Space.s10 + Space.s4;
+        padding-bottom: Space.s7;
+        spacing: 0;
+
+        // ── El celular y su estado ──────────────────────────────────────────────────────────
+        Rise {
+            shown: root.shown;
+            index: 1;
+            HorizontalLayout {
+                spacing: Space.s6;
+                VerticalLayout {
+                    alignment: center;
+                    LinkRings {
+                        width: 92px;
+                        height: 52px;
+                        stroke: 2.4px;
+                        phone-color: root.connected ? Theme.mint : Theme.text-lo;
+                        pc-color: Theme.text-hi;
+                        gap-color: Theme.bg;
+                        // Entrelazados mientras hay sesión; si no, se buscan al ritmo del Latido.
+                        spread: root.connected ? 0 : 0.7 - 0.12 * Pulse.beat;
+                        animate spread {
+                            duration: Motion.morph;
+                            easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: Space.s1;
+                    Label {
+                        text: root.connected ? @tr("CONECTADO") : phone.status == LinkStatus.connecting ? @tr("CONECTANDO") : phone.status == LinkStatus.waiting-nearby ? @tr("ESPERANDO QUE ESTÉ CERCA") : phone.status == LinkStatus.scan-required ? @tr("PIDE EL CÓDIGO") : phone.status == LinkStatus.rejected ? @tr("VÍNCULO PERDIDO") : phone.status == LinkStatus.incompatible ? @tr("VERSIÓN DISTINTA") : phone.status == LinkStatus.no-network ? @tr("SIN RED LOCAL") : @tr("BUSCANDO");
+                        color: root.connected ? Theme.mint : phone.status == LinkStatus.rejected || phone.status == LinkStatus.incompatible ? Theme.coral : Theme.text-lo;
+                        animate color { duration: Motion.medium; }
+                    }
+                    HorizontalLayout {
+                        spacing: Space.s3;
+                        Text {
+                            text: phone.name;
+                            font-size: Type.display;
+                            font-weight: 600;
+                            letter-spacing: Type.display-tracking;
+                            color: Theme.text-hi;
+                            vertical-alignment: bottom;
+                            overflow: elide;
+                        }
+                        Text {
+                            // La palabra emotiva: solo cuando de verdad está cerca.
+                            text: @tr("cerca.");
+                            font-family: Type.serif;
+                            font-italic: true;
+                            font-size: Type.accent * 0.8;
+                            color: Theme.mint;
+                            vertical-alignment: bottom;
+                            opacity: root.connected ? 1 : 0;
+                            animate opacity { duration: Motion.medium; }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: Space.s4;
+        }
+
+        Rise {
+            shown: root.shown;
+            index: 2;
+            Text {
+                text: root.connected ? @tr("Conectado por tu red local. Lo que pase en tu celular llega aquí al instante.") : phone.status == LinkStatus.connecting ? @tr("Encontré tu celular; nos estamos presentando.") : phone.status == LinkStatus.no-network ? @tr("Esta PC no tiene red local. Conéctala al mismo Wi-Fi que tu celular.") : phone.status == LinkStatus.waiting-nearby ? @tr("Este celular pide estar cerca por Bluetooth. Acércalo y revisa que tenga el Bluetooth encendido.") : phone.status == LinkStatus.scan-required ? @tr("Este celular pide escanear el código en cada sesión. Muéstralo y apunta con la cámara.") : phone.status == LinkStatus.rejected ? @tr("Tu celular ya no reconoce esta PC. Desvincúlalo aquí y vuelve a vincularlo.") : phone.status == LinkStatus.incompatible ? @tr("Tu celular tiene otra versión de Kinlo. Actualiza los dos para que se entiendan.") : phone.hint == SearchHint.blocked ? @tr("Un firewall o antivirus de esta PC está bloqueando a Kinlo.") : phone.hint == SearchHint.filtered ? @tr("Tu celular respondió, pero la red o un firewall bloquea la conexión. En redes de oficina pasa cuando los equipos están aislados.") : phone.hint == SearchHint.network-not-allowed ? @tr("Tu celular no permite esta red para esta PC. Agrégala desde Kinlo en el celular.") : phone.hint == SearchHint.not-listening ? @tr("Tu celular está en la red, pero Kinlo no está escuchando. Ábrelo o revisa que esta red esté permitida para esta PC.") : @tr("No lo encuentro en esta red. Revisa que esté en el mismo Wi-Fi y con Kinlo activo.");
+                wrap: word-wrap;
+                font-size: Type.body;
+                color: Theme.text-mid;
+            }
+        }
+
+        Rectangle {
+            height: Space.s6;
+        }
+
+        // ── Datos del celular ─────────────────────────────────────────────────────────────
+        Rise {
+            shown: root.shown;
+            index: 3;
+            HorizontalLayout {
+                spacing: Space.s8;
+                alignment: start;
+                Fact {
+                    title: @tr("BATERÍA");
+                    value: phone.battery < 0 ? "—" : phone.charging ? @tr("{}% · cargando", phone.battery) : @tr("{}%", phone.battery);
+                    lit: phone.charging && phone.battery >= 0;
+                }
+                Fact {
+                    title: @tr("PRESENCIA");
+                    value: phone.presence == PresenceMode.wifi ? @tr("Solo Wi-Fi") : phone.presence == PresenceMode.wifi-ble ? @tr("Wi-Fi + Bluetooth") : phone.ble ? @tr("Automática · Bluetooth") : @tr("Automática · Wi-Fi");
+                }
+                Fact {
+                    title: @tr("RECONEXIÓN");
+                    value: phone.auto-reconnect ? @tr("Automática") : @tr("Con código");
+                }
+            }
+        }
+
+        Rectangle {
+            height: Space.s6;
+        }
+
+        // ── Acciones ───────────────────────────────────────────────────────────────────────
+        Rise {
+            shown: root.shown;
+            index: 4;
+            HorizontalLayout {
+                spacing: Space.s2;
+                alignment: start;
+                if phone.status == LinkStatus.scan-required: Pill {
+                    text: @tr("MOSTRAR CÓDIGO");
+                    accent: true;
+                    clicked => {
+                        root.show-code();
+                    }
+                }
+                if !root.connected && phone.status != LinkStatus.scan-required && phone.status != LinkStatus.connecting: Pill {
+                    text: @tr("REINTENTAR");
+                    accent: true;
+                    clicked => {
+                        root.retry(root.active);
+                    }
+                }
+                Pill {
+                    text: @tr("VINCULAR OTRO CELULAR");
+                    clicked => {
+                        root.pair-another();
+                    }
+                }
+                Pill {
+                    text: @tr("DESVINCULAR");
+                    clicked => {
+                        root.unlink(root.active);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: Space.s6;
+        }
+
+        // ── Ajustes de este celular (nunca globales) ─────────────────────────────────────────
+        Rise {
+            shown: root.shown;
+            index: 5;
+            Rectangle {
+                border-radius: Radius.tile;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.hairline;
+
+                Lip {
+                    y: 0;
+                    radius: Radius.tile;
+                }
+
+                VerticalLayout {
+                    padding: Space.s5;
+                    spacing: Space.s4;
+
+                    Label {
+                        text: @tr("AJUSTES DE {}", phone.name.to-uppercase());
+                    }
+
+                    SettingRow {
+                        title: @tr("Buscar en toda la red");
+                        detail: @tr("Si no aparece en su última dirección, prueba cada equipo de tu red. Es el último recurso.");
+                        Switch {
+                            checked: phone.sweep;
+                            toggled(on) => {
+                                root.set-sweep(root.active, on);
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        title: @tr("Cómo saber que está cerca");
+                        detail: @tr("Con Bluetooth, la sesión se cierra en cuanto el celular se aleja aunque siga en la red.");
+                        HorizontalLayout {
+                            spacing: 2px;
+                            Segment {
+                                text: @tr("AUTO");
+                                selected: phone.presence == PresenceMode.auto;
+                                clicked => {
+                                    root.set-presence(root.active, PresenceMode.auto);
+                                }
+                            }
+                            Segment {
+                                text: @tr("WI-FI");
+                                selected: phone.presence == PresenceMode.wifi;
+                                clicked => {
+                                    root.set-presence(root.active, PresenceMode.wifi);
+                                }
+                            }
+                            Segment {
+                                text: @tr("+ BLUETOOTH");
+                                selected: phone.presence == PresenceMode.wifi-ble;
+                                clicked => {
+                                    root.set-presence(root.active, PresenceMode.wifi-ble);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

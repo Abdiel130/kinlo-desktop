@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Arranque de Kinlo. Es la expansión de la Isla al revés: la ventana nace cubierta de tinta, los
+// dos anillos se buscan desde los lados y se entrelazan con el primer latido, aparece el nombre y
+// la tinta se recoge hasta volverse la Isla. De ahí entra la pantalla que toque.
+//
+// Dura unos 2.4 s y no frena nada: la red arranca por detrás. Un clic lo adelanta.
+
+import { Theme, Type, Space, Motion } from "theme.slint";
+import { LinkRings } from "components/link-rings.slint";
+import { Rise, Label } from "components/decor.slint";
+
+// Onda del primer latido: sale de los anillos y se desvanece mientras crece.
+component BeatWave {
+    in property <bool> fired;
+    in property <duration> delay;
+    in property <float> strength: 1;
+    in property <length> base: 80px;
+    in property <length> reach: 300px;
+
+    // 0 = todavía no sale, 1 = ya se desvaneció.
+    private property <float> p: 0;
+    private property <float> eased: 1 - Math.pow(1 - p, 3);
+
+    states [
+        out when root.fired: {
+            p: 1;
+            in {
+                animate p {
+                    delay: root.delay;
+                    duration: 1100ms;
+                }
+            }
+        }
+    ]
+
+    Rectangle {
+        width: root.base + root.reach * root.eased;
+        height: self.width;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: self.width / 2;
+        border-width: 1.5px;
+        // Invisible antes de salir y al terminar de crecer.
+        border-color: Theme.mint-signal.with-alpha(root.p > 0.001 ? 0.42 * root.strength * Math.pow(1 - root.p, 1.4) : 0);
+        background: Theme.mint-signal.with-alpha(root.p > 0.001 ? 0.05 * root.strength * Math.pow(1 - root.p, 2) : 0);
+    }
+}
+
+export component SplashScreen {
+    // Dónde y de qué tamaño está la Isla: la tinta se recoge justo ahí.
+    in property <length> island-x;
+    in property <length> island-y;
+    in property <length> island-width;
+    in property <length> island-height;
+    in property <string> version;
+
+    // La tinta empezó a recogerse: las pantallas ya pueden entrar por debajo.
+    out property <bool> revealing: stage >= 5;
+    // La tinta ya es la Isla.
+    out property <bool> landed: stage >= 6;
+
+    // 0 tinta sola · 1 los anillos se buscan · 2 se entrelazan (primer latido) · 3 el nombre ·
+    // 4 todo sale · 5 la tinta se recoge · 6 ya es la Isla · 7 terminado.
+    private property <int> stage: 0;
+
+    // Terminado, ya no se dibuja ni intercepta nada.
+    visible: stage < 7;
+
+    // Un clic se salta la presentación, pero la tinta igual se recoge en la Isla.
+    touch := TouchArea {
+        enabled: root.stage < 5;
+        mouse-cursor: default;
+        clicked => {
+            if root.stage < 4 {
+                root.stage = 4;
+            }
+        }
+    }
+
+    Timer {
+        interval: 80ms;
+        running: root.stage == 0;
+        triggered => {
+            root.stage = 1;
+        }
+    }
+
+    Timer {
+        interval: 440ms;
+        running: root.stage == 1;
+        triggered => {
+            root.stage = 2;
+        }
+    }
+
+    Timer {
+        interval: 320ms;
+        running: root.stage == 2;
+        triggered => {
+            root.stage = 3;
+        }
+    }
+
+    Timer {
+        interval: 760ms;
+        running: root.stage == 3;
+        triggered => {
+            root.stage = 4;
+        }
+    }
+
+    Timer {
+        interval: 140ms;
+        running: root.stage == 4;
+        triggered => {
+            root.stage = 5;
+        }
+    }
+
+    Timer {
+        interval: 640ms;
+        running: root.stage == 5;
+        triggered => {
+            root.stage = 6;
+        }
+    }
+
+    Timer {
+        interval: 220ms;
+        running: root.stage == 6;
+        triggered => {
+            root.stage = 7;
+        }
+    }
+
+    ink := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        border-radius: 0;
+        background: Theme.island;
+        border-color: Theme.island-hairline;
+        border-width: 0;
+
+        states [
+            // Ya es la Isla: se va sin que se note, porque la de verdad está justo debajo.
+            gone when root.stage >= 6: {
+                x: root.island-x;
+                y: root.island-y;
+                width: root.island-width;
+                height: root.island-height;
+                border-radius: root.island-height / 2;
+                border-width: 1px;
+                opacity: 0;
+                in {
+                    animate opacity { duration: 200ms; }
+                }
+            }
+            gathering when root.stage == 5: {
+                x: root.island-x;
+                y: root.island-y;
+                width: root.island-width;
+                height: root.island-height;
+                border-radius: root.island-height / 2;
+                border-width: 1px;
+                in {
+                    animate x, y, width, height, border-radius {
+                        duration: 640ms;
+                        easing: cubic-bezier(0.65, 0, 0.2, 1);
+                    }
+                }
+            }
+        ]
+    }
+
+    // ── Centro: el Eslabón, su primer latido y el nombre ─────────────────────────────────────
+    stage-area := Rectangle {
+        width: 640px;
+        height: 300px;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 - Space.s5;
+
+        // Lub-dub: el primer golpe cuando los anillos se tocan y el segundo, más suave, 200 ms
+        // después. Es el único latido del arranque: a partir de aquí la app está viva.
+        BeatWave {
+            y: rings.y + rings.height / 2 - self.height / 2;
+            height: 300px;
+            fired: root.stage >= 2;
+            delay: 240ms;
+        }
+
+        BeatWave {
+            y: rings.y + rings.height / 2 - self.height / 2;
+            height: 300px;
+            fired: root.stage >= 2;
+            delay: 240ms + Motion.second-beat;
+            strength: 0.6;
+        }
+
+        rings := LinkRings {
+            x: (parent.width - self.width) / 2;
+            y: 56px;
+            width: 600px;
+            height: 76px;
+            stroke: 3px;
+            gap-color: Theme.island;
+            spread: 1;
+            opacity: 0;
+
+            states [
+                leaving when root.stage >= 4: {
+                    spread: 0;
+                    opacity: 0;
+                    in {
+                        animate opacity {
+                            duration: Motion.short * 0.7;
+                            easing: ease-in;
+                        }
+                    }
+                }
+                // Se encuentran y se entrelazan con resorte: el menta queda por arriba.
+                linked when root.stage >= 2: {
+                    spread: 0;
+                    opacity: 1;
+                    in {
+                        animate spread {
+                            duration: Motion.morph;
+                            easing: cubic-bezier(0.34, 1.56, 0.5, 1);
+                        }
+                    }
+                }
+                // Aparecen en los bordes y empiezan a buscarse.
+                seeking when root.stage == 1: {
+                    spread: 0.22;
+                    opacity: 1;
+                    in {
+                        animate opacity { duration: Motion.short; }
+                        animate spread {
+                            duration: 520ms;
+                            easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                        }
+                    }
+                }
+            ]
+        }
+
+        VerticalLayout {
+            y: rings.y + rings.height + Space.s8;
+            height: self.preferred-height;
+            alignment: start;
+            spacing: 0;
+
+            Rise {
+                shown: root.stage == 3;
+                index: 0;
+                Text {
+                    text: @tr("Kinlo");
+                    horizontal-alignment: center;
+                    font-size: Type.display;
+                    font-weight: 600;
+                    letter-spacing: Type.display-tracking;
+                    color: Theme.on-island-hi;
+                }
+            }
+
+            Rise {
+                shown: root.stage == 3;
+                index: 1;
+                Label {
+                    text: @tr("TU PC · TU CELULAR · V{}", root.version);
+                    horizontal-alignment: center;
+                    color: Theme.on-island-mid;
+                    height: 22px;
+                }
+            }
+        }
+    }
+}

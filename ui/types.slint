@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+
+// Momento de la vinculación. Lo decide Rust; la UI solo lo pinta.
+export enum PairingPhase {
+    // Mostrando el código y esperando a que el celular lo escanee.
+    waiting,
+    // El celular leyó el código y los dos se están presentando.
+    linking,
+    // Vinculados: la UI celebra y lleva al tablero.
+    linked,
+}
+
+// Un equipo tal como se muestra: el nombre que eligió su dueño y su sistema.
+export struct DeviceInfo {
+    name: string,
+    // "linux", "windows" o "android"; el texto visible se decide en la UI.
+    os: string,
+}
+
+// Estado de la conexión con un celular. Lo decide Rust; la UI elige las palabras.
+export enum LinkStatus {
+    // Esta PC no tiene red local.
+    no-network,
+    searching,
+    connecting,
+    connected,
+    // Modo Bluetooth: esperando ver al celular cerca.
+    waiting-nearby,
+    // El celular pide escanear el código en cada sesión.
+    scan-required,
+    // El celular ya no reconoce esta PC.
+    rejected,
+    // Versiones de Kinlo que no se entienden.
+    incompatible,
+}
+
+// Pista de por qué no aparece el celular mientras se busca.
+export enum SearchHint {
+    not-found,
+    // El equipo está en la red, pero Kinlo no escucha ahí.
+    not-listening,
+    // El celular no permite esta red para esta PC.
+    network-not-allowed,
+    // Respondió, pero la red o un firewall bloquea la conexión.
+    filtered,
+    // Un firewall de esta PC bloquea a Kinlo.
+    blocked,
+}
+
+// Cómo exige la PC que el celular esté cerca; es un ajuste de cada celular.
+export enum PresenceMode {
+    auto,
+    wifi,
+    wifi-ble,
+}
+
+// Un celular vinculado tal como lo pinta el tablero.
+export struct PhoneItem {
+    fingerprint: string,
+    name: string,
+    status: LinkStatus,
+    hint: SearchHint,
+    // Porcentaje de batería; -1 si no se sabe.
+    battery: int,
+    charging: bool,
+    // El celular emite su señal de Bluetooth.
+    ble: bool,
+    // false: cada sesión pide escanear el código.
+    auto-reconnect: bool,
+    sweep: bool,
+    presence: PresenceMode,
+}
+
+// Cómo es esta PC para Kinlo, en «Acerca de». Rust pone los datos; la UI, las palabras.
+export struct AboutFacts {
+    host: string,
+    // Nombre y versión del sistema tal como los da el propio sistema.
+    os-name: string,
+    arch: string,
+    // Direcciones locales con su prefijo; vacío si no hay red local.
+    networks: string,
+    // Huella completa de esta PC en grupos de cuatro.
+    fingerprint: string,
+    data-dir: string,
+    version: string,
+    protocol: int,
+    rustc: string,
+    slint: string,
+    // Compilación de depuración, no de release.
+    debug: bool,
+}
+
+// Algo de terceros que viaja dentro de Kinlo, con su licencia.
+export struct LicenseItem {
+    // Índice para pedir su texto; -1 es la licencia de Kinlo.
+    index: int,
+    name: string,
+    version: string,
+    // Expresión SPDX tal como la declara su autor.
+    license: string,
+    // "crate", "runtime", "c-library" o "font"; la UI elige cómo se nombra.
+    kind: string,
+    authors: string,
+    url: string,
+}

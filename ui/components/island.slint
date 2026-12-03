@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// La Isla: la voz de Kinlo. Cambia de forma con resorte y su contenido entra cuando la forma ya
+// se asentó. El ancho sale del contenido de cada modo, así un nombre largo no se corta.
+
+import { Theme, Type, Space, Motion } from "../theme.slint";
+import { HeartbeatDot, Pulse } from "pulse.slint";
+import { LinkRings } from "link-rings.slint";
+
+export enum IslandMode {
+    // Una línea: el punto que late y el estado.
+    waiting,
+    // El celular que se está vinculando y los anillos respirando.
+    linking,
+    // Anillos entrelazados: vinculado.
+    linked,
+    // Ya dentro: el celular está cerca.
+    present,
+}
+
+// Capa de contenido: aparece tarde y sube 4 px; desaparece rápido y sin esperar.
+component Layer {
+    in property <bool> shown;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+
+    content := Rectangle {
+        width: 100%;
+        height: 100%;
+        y: 5px;
+        @children
+    }
+
+    // Los parámetros de una animación se leen antes del cambio: por eso la entrada y la salida
+    // van en transiciones de estado y no en un `animate` con condiciones.
+    states [
+        visible when root.shown: {
+            opacity: 1;
+            content.y: 0;
+            in {
+                animate opacity {
+                    delay: 210ms;
+                    duration: Motion.short;
+                    easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                }
+                animate content.y {
+                    delay: 210ms;
+                    duration: Motion.medium;
+                    easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                }
+            }
+            out {
+                animate opacity, content.y { duration: 90ms; }
+            }
+        }
+    ]
+}
+
+component IslandTitle inherits Text {
+    color: Theme.on-island-hi;
+    font-size: Type.small;
+    font-weight: 500;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component IslandLabel inherits Text {
+    color: Theme.on-island-mid;
+    font-family: Type.mono;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: Type.label-tracking;
+    vertical-alignment: center;
+}
+
+// Avatar redondo con el ícono del celular.
+component DeviceBadge {
+    in property <color> tint: Theme.mint-signal;
+    width: 34px;
+    height: 34px;
+
+    Rectangle {
+        border-radius: self.width / 2;
+        background: root.tint.with-alpha(0.12);
+        border-width: 1px;
+        border-color: root.tint.with-alpha(0.22);
+    }
+
+    Image {
+        width: 17px;
+        height: 17px;
+        source: @image-url("../icons/phone.svg");
+        colorize: root.tint;
+    }
+}
+
+export component Island {
+    in property <IslandMode> mode: IslandMode.waiting;
+    // Nombre del celular que se vincula o que está cerca.
+    in property <string> device-name;
+    in property <string> waiting-text;
+
+    private property <length> pad: Space.s3;
+    private property <length> compact-height: 40px;
+    private property <length> tall-height: 58px;
+    private property <length> target-width: (mode == IslandMode.waiting ? waiting-row.preferred-width : mode == IslandMode.linking ? linking-row.preferred-width : mode == IslandMode.linked ? linked-row.preferred-width : present-row.preferred-width) + 2 * pad + 6px;
+    private property <length> target-height: (mode == IslandMode.waiting || mode == IslandMode.present) ? compact-height : tall-height;
+
+    width: target-width;
+    height: target-height;
+    animate width, height {
+        duration: Motion.morph;
+        easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+    }
+
+    // Brillo menta bajo la Isla cuando hay conexión.
+    shell := Rectangle {
+        border-radius: self.height / 2;
+        background: Theme.island;
+        border-width: 1px;
+        border-color: Theme.island-hairline;
+        drop-shadow-blur: root.mode == IslandMode.linked ? 28px : 14px;
+        drop-shadow-offset-y: root.mode == IslandMode.linked ? 0px : 4px;
+        drop-shadow-color: root.mode == IslandMode.linked ? Theme.mint-signal.with-alpha(0.32) : #00000040;
+        animate drop-shadow-blur, drop-shadow-color, drop-shadow-offset-y {
+            duration: Motion.medium;
+            easing: ease-out;
+        }
+        clip: true;
+
+        Layer {
+            shown: root.mode == IslandMode.waiting;
+            waiting-row := HorizontalLayout {
+                padding-left: root.pad - 4px;
+                padding-right: root.pad + 4px;
+                spacing: Space.s1;
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    HeartbeatDot {
+                        size: 7px;
+                        alive: root.mode == IslandMode.waiting;
+                    }
+                }
+                IslandTitle {
+                    text: root.waiting-text;
+                }
+            }
+        }
+
+        Layer {
+            shown: root.mode == IslandMode.linking;
+            linking-row := HorizontalLayout {
+                padding-left: root.pad - 1px;
+                padding-right: root.pad + 2px;
+                spacing: Space.s3;
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    DeviceBadge {
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    IslandTitle {
+                        text: root.device-name;
+                    }
+                    IslandLabel {
+                        text: @tr("VINCULANDO");
+                    }
+                }
+                Rectangle {
+                    width: Space.s2;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    LinkRings {
+                        width: 34px;
+                        height: 18px;
+                        stroke: 1.8px;
+                        // Los anillos respiran al ritmo del Latido mientras se presentan.
+                        spread: root.mode == IslandMode.linking ? 0.55 - 0.5 * Pulse.beat : 0.6;
+                    }
+                }
+            }
+        }
+
+        Layer {
+            shown: root.mode == IslandMode.linked;
+            linked-row := HorizontalLayout {
+                padding-left: root.pad + 2px;
+                padding-right: root.pad + 6px;
+                spacing: Space.s3;
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    LinkRings {
+                        width: 36px;
+                        height: 22px;
+                        stroke: 2px;
+                        spread: root.mode == IslandMode.linked ? 0 : 0.8;
+                        animate spread {
+                            delay: 180ms;
+                            duration: Motion.morph;
+                            easing: cubic-bezier(0.34, 1.56, 0.5, 1);
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    IslandTitle {
+                        text: @tr("Vinculado");
+                    }
+                    IslandLabel {
+                        text: root.device-name.to-uppercase();
+                    }
+                }
+            }
+        }
+
+        Layer {
+            shown: root.mode == IslandMode.present;
+            present-row := HorizontalLayout {
+                padding-left: root.pad - 4px;
+                padding-right: root.pad + 4px;
+                spacing: Space.s1;
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    HeartbeatDot {
+                        size: 7px;
+                        alive: root.mode == IslandMode.present;
+                    }
+                }
+                IslandTitle {
+                    text: root.device-name;
+                }
+                Rectangle {
+                    width: Space.s2;
+                }
+                IslandLabel {
+                    text: @tr("CERCA");
+                    color: Theme.mint-signal;
+                }
+            }
+        }
+    }
+}

@@ -2,7 +2,8 @@
 
 Reglas para cualquier persona o agente que escriba código en este repositorio. El
 contexto está en [README.md](README.md), [docs/architecture.md](docs/architecture.md)
-y [protocol/PROTOCOL.md](protocol/PROTOCOL.md).
+y [protocol/PROTOCOL.md](protocol/PROTOCOL.md). Toda pantalla sigue la identidad
+visual de [docs/design.md](docs/design.md), compartida con `kinlo-android`.
 
 Principio rector: **antes de crear algo, busca lo que ya existe.**
 

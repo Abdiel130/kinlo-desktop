@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//! Una sesión con un celular: saludo, emparejamiento, latidos y mensajes.
+
+use std::time::Duration;
+
+use tokio::sync::mpsc;
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
+
+use super::connection::{Connection, ReadEnd};
+use crate::identity::Fingerprint;
+use crate::pairing;
+use crate::presence::{PresenceBoard, now_window};
+use crate::protocol::message::{BatteryState, Hello, Message, Proof, Welcome};
+use crate::protocol::{
+    HANDSHAKE_TIMEOUT, PEER_SILENCE_LIMIT, PING_INTERVAL, PROTOCOL_VERSION, reason,
+};
+use crate::transport::ConnectError;
+
+/// Tiempo que se da al celular para emitir un token fresco al abrir la sesión.
+pub const PRESENCE_GRACE: Duration = Duration::from_secs(20);
+/// Cada cuánto se revisa la presencia BLE durante la sesión.
+const PRESENCE_CHECK: Duration = Duration::from_secs(5);
+
+/// Por qué terminó (o no empezó) una sesión.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SessionEnd {
+    #[error("el celular se despidió: {0}")]
+    PeerBye(String),
+    #[error("el celular desvinculó esta PC")]
+    Revoked,
+    #[error("el celular dejó de responder")]
+    Silence,
+    #[error("el celular ya no está cerca (Bluetooth)")]
+    PresenceLost,
+    #[error("{0}")]
+    Network(ConnectError),
+    #[error("el celular cerró la conexión")]
+    Closed,
+    #[error("error de protocolo: {0}")]
+    Protocol(String),
+    #[error("el celular no respondió a tiempo")]
+    Timeout,
+    #[error("la prueba del emparejamiento no coincide")]
+    BadProof,
+    #[error("el celular habla la versión {0} del protocolo")]
+    Incompatible(u32),
+    #[error("sesión detenida")]
+    Stopped,
+    #[error("esta PC desvinculó al celular")]
+    LocalRevoke,
+}
+
+impl From<ReadEnd> for SessionEnd {
+    fn from(end: ReadEnd) -> Self {
+        match end {
+            ReadEnd::Closed => Self::Closed,
+            ReadEnd::Network(error) => Self::Network(error),
+            ReadEnd::Protocol(detail) => Self::Protocol(detail),
+        }
+    }
+}
+
+/// Lo que la sesión cuenta mientras corre.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SessionEvent {
+    Battery(BatteryState),
+    Ble(bool),
+    /// El celular mandó otro `sys.welcome` (llave de presencia renovada, ajustes…).
+    Welcome(Welcome),
+}
+
+/// Órdenes para una sesión viva.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    /// Desvincular: avisar al celular y cerrar.
+    Revoke,
+    /// Cerrar sin desvincular.
+    Stop,
+}
+
+/// Saludo de esta PC.
+pub fn our_hello() -> Hello {
+    Hello {
+        protocol: PROTOCOL_VERSION,
+        name: crate::system::host_name(),
+        os: crate::system::os_id().to_owned(),
+        app_version: env!("CARGO_PKG_VERSION").to_owned(),
+    }
+}
+
+/// `sys.hello` → `sys.welcome`.
+pub async fn greet(conn: &mut Connection, hello: &Hello) -> Result<Welcome, SessionEnd> {
+    conn.send(&Message::Hello(hello.clone()), None).await?;
+    match expect(conn).await? {
+        (Message::Welcome(welcome), _) if welcome.protocol != PROTOCOL_VERSION => {
+            Err(SessionEnd::Incompatible(welcome.protocol))
+        }
+        (Message::Welcome(welcome), _) => Ok(welcome),
+        (Message::Bye(bye), _) => Err(SessionEnd::PeerBye(bye.reason)),
+        (other, _) => Err(SessionEnd::Protocol(format!(
+            "se esperaba sys.welcome y llegó {}",
+            other.kind()
+        ))),
+    }
+}
+
+/// Emparejamiento tras un `sys.welcome { paired: false }`. Devuelve el segundo `sys.welcome`.
+pub async fn pair(
+    conn: &mut Connection,
+    secret: &[u8],
+    pc: Fingerprint,
+    phone: Fingerprint,
+) -> Result<Welcome, SessionEnd> {
+    let proof = pairing::pc_proof(secret, pc, phone);
+    let request = conn
+        .send(&Message::PairRequest(Proof { proof }), None)
+        .await?;
+    match expect(conn).await? {
+        (Message::PairAccept(accept), Some(re)) if re == request => {
+            if !pairing::verify_phone_proof(secret, phone, pc, &accept.proof) {
+                return Err(SessionEnd::BadProof);
+            }
+        }
+        (Message::Result(result), _) if !result.ok => return Err(SessionEnd::BadProof),
+        (Message::Bye(bye), _) => return Err(SessionEnd::PeerBye(bye.reason)),
+        (other, _) => {
+            return Err(SessionEnd::Protocol(format!(
+                "se esperaba pair.accept y llegó {}",
+                other.kind()
+            )));
+        }
+    }
+    match expect(conn).await? {
+        (Message::Welcome(welcome), _) if welcome.paired => Ok(welcome),
+        (other, _) => Err(SessionEnd::Protocol(format!(
+            "se esperaba sys.welcome vinculado y llegó {}",
+            other.kind()
+        ))),
+    }
+}
+
+/// Siguiente mensaje dentro del plazo del saludo.
+async fn expect(conn: &mut Connection) -> Result<(Message, Option<u64>), SessionEnd> {
+    let envelope = conn
+        .recv_within(HANDSHAKE_TIMEOUT)
+        .await
+        .ok_or(SessionEnd::Timeout)??;
+    let message = Message::parse(&envelope).map_err(|e| SessionEnd::Protocol(e.to_string()))?;
+    Ok((message, envelope.re))
+}
+
+/// Presencia BLE exigida durante la sesión.
+pub struct PresenceGate {
+    pub board: PresenceBoard,
+    pub fingerprint: String,
+}
+
+/// Corre la sesión hasta que termine. Ya hubo saludo (y emparejamiento si hacía falta).
+pub async fn run(
+    mut conn: Connection,
+    control: &mut mpsc::Receiver<Control>,
+    presence: Option<PresenceGate>,
+    mut emit: impl FnMut(SessionEvent),
+) -> SessionEnd {
+    let started = Instant::now();
+    let mut last_rx = Instant::now();
+    let mut ping = interval(PING_INTERVAL);
+    ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut presence_check = interval(PRESENCE_CHECK);
+    presence_check.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+    loop {
+        tokio::select! {
+            received = conn.recv() => {
+                let envelope = match received {
+                    Ok(envelope) => envelope,
+                    Err(end) => return end.into(),
+                };
+                last_rx = Instant::now();
+                let message = match Message::parse(&envelope) {
+                    Ok(message) => message,
+                    Err(error) => {
+                        conn.close_with(reason::PROTOCOL_ERROR).await;
+                        return SessionEnd::Protocol(error.to_string());
+                    }
+                };
+                match message {
+                    Message::Ping => {
+                        if let Err(end) = conn.send(&Message::Pong, Some(envelope.id)).await {
+                            return end.into();
+                        }
+                    }
+                    Message::BatteryState(state) => emit(SessionEvent::Battery(state)),
+                    Message::PresenceState(state) => emit(SessionEvent::Ble(state.ble)),
+                    Message::Welcome(welcome) => emit(SessionEvent::Welcome(welcome)),
+                    Message::Bye(bye) => return SessionEnd::PeerBye(bye.reason),
+                    Message::PairRevoke => {
+                        conn.close_with(reason::UNPAIRED).await;
+                        return SessionEnd::Revoked;
+                    }
+                    // Respuestas sin orden pendiente y eventos que esta versión no conoce.
+                    _ => {}
+                }
+            }
+            _ = ping.tick() => {
+                if let Err(end) = conn.send(&Message::Ping, None).await {
+                    return end.into();
+                }
+            }
+            _ = sleep_until(last_rx + PEER_SILENCE_LIMIT) => {
+                conn.close_with(reason::TIMEOUT).await;
+                return SessionEnd::Silence;
+            }
+            _ = presence_check.tick(), if presence.is_some() => {
+                if let Some(gate) = &presence {
+                    let view = gate.board.view(&gate.fingerprint, now_window(), std::time::Instant::now());
+                    if !view.fresh && started.elapsed() >= PRESENCE_GRACE {
+                        conn.close_with(reason::PRESENCE_LOST).await;
+                        return SessionEnd::PresenceLost;
+                    }
+                }
+            }
+            order = control.recv() => {
+                return match order {
+                    Some(Control::Revoke) => {
+                        let _ = conn.send(&Message::PairRevoke, None).await;
+                        conn.close_with(reason::UNPAIRED).await;
+                        SessionEnd::LocalRevoke
+                    }
+                    Some(Control::Stop) | None => {
+                        conn.close_with(reason::SHUTTING_DOWN).await;
+                        SessionEnd::Stopped
+                    }
+                };
+            }
+        }
+    }
+}

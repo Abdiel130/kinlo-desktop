@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Tokens de la identidad «Latido». La referencia es docs/design.md: si cambias un valor aquí,
+// cámbialo también allá y en el tema de Android.
+
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    // Kinlo nace oscuro: si el sistema no dice que es claro, se usa el modo oscuro.
+    in-out property <bool> dark: Palette.color-scheme != ColorScheme.light;
+
+    out property <color> bg: dark ? #0B0C10 : #F3F1EC;
+    out property <color> surface: dark ? #14161C : #FBFAF7;
+    out property <color> surface-raised: dark ? #1C1F27 : #FFFFFF;
+    out property <color> hairline: dark ? #ffffff12 : #12131814;
+    out property <color> lip: dark ? #ffffff0f : #ffffffe6;
+    out property <color> text-hi: dark ? #F2EFE8 : #121318;
+    out property <color> text-mid: dark ? #9A9DA8 : #5F626C;
+    out property <color> text-lo: dark ? #5C606B : #9A9CA4;
+    out property <color> mint: dark ? #7CF5C4 : #0E9A6E;
+    out property <color> coral: dark ? #FF7A66 : #D9442E;
+
+    // Iguales en ambos modos: la Isla es «hardware» y el papel es el color de la PC.
+    out property <color> island: #050608;
+    out property <color> island-hairline: #ffffff14;
+    out property <color> on-island-hi: #F2EFE8;
+    out property <color> on-island-mid: #8C8F99;
+    out property <color> mint-signal: #7CF5C4;
+    out property <color> paper: #F2EFE8;
+    out property <color> ink: #0B0C10;
+}
+
+export global Type {
+    out property <string> sans: "Geist";
+    out property <string> serif: "Instrument Serif";
+    out property <string> mono: "Geist Mono";
+
+    out property <length> display: 44px;
+    out property <length> display-tracking: -1.2px;
+    out property <length> accent: 62px;
+    out property <length> title: 17px;
+    out property <length> body: 15px;
+    out property <length> small: 13px;
+    out property <length> label: 11px;
+    out property <length> label-tracking: 1.2px;
+}
+
+export global Space {
+    out property <length> s1: 4px;
+    out property <length> s2: 8px;
+    out property <length> s3: 12px;
+    out property <length> s4: 16px;
+    out property <length> s5: 20px;
+    out property <length> s6: 24px;
+    out property <length> s7: 32px;
+    out property <length> s8: 40px;
+    out property <length> s9: 56px;
+    out property <length> s10: 72px;
+}
+
+export global Radius {
+    out property <length> chip: 10px;
+    out property <length> tile: 20px;
+    out property <length> card: 28px;
+}
+
+export global Motion {
+    out property <duration> micro: 120ms;
+    out property <duration> short: 220ms;
+    out property <duration> medium: 380ms;
+    out property <duration> morph: 560ms;
+    out property <duration> expand: 720ms;
+    out property <duration> stagger: 50ms;
+    // Ciclo completo del Latido: golpe, segundo golpe a 200 ms y reposo.
+    out property <duration> beat-period: 1400ms;
+    out property <duration> second-beat: 200ms;
+}

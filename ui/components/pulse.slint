@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// El Latido: un solo reloj para todo lo que late, así nada se desincroniza.
+
+import { Theme, Motion } from "../theme.slint";
+
+export global Pulse {
+    // Milisegundos dentro del ciclo actual.
+    out property <float> t: Math.mod(animation-tick() / 1ms, Motion.beat-period / 1ms);
+    // Avance del ciclo, de 0 a 1.
+    out property <float> phase: t / (Motion.beat-period / 1ms);
+    // Fuerza del latido, de 0 a 1: un golpe y uno más suave 200 ms después (lub-dub).
+    out property <float> beat: max(bump(t, 70, 48), 0.6 * bump(t, 70 + Motion.second-beat / 1ms, 60));
+
+    // Campana suave centrada en `center`; `width` controla qué tan rápido golpea.
+    pure function bump(time: float, center: float, width: float) -> float {
+        Math.exp(-Math.pow((time - center) / width, 2))
+    }
+}
+
+// El punto de presencia. Late solo mientras `alive` es verdadero; si no, se queda quieto.
+export component HeartbeatDot {
+    in property <color> color: Theme.mint-signal;
+    in property <bool> alive: true;
+    in property <length> size: 8px;
+
+    private property <float> beat: alive ? Pulse.beat : 0;
+
+    width: size * 2.75;
+    height: self.width;
+
+    // Halo que se abre con cada golpe.
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.size * (1 + 1.6 * root.beat);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.color.with-alpha(0.28 * root.beat);
+    }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.size * (1 + 0.18 * root.beat);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.color;
+    }
+}

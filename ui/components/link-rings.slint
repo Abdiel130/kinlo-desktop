@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// El Eslabón: anillo menta (celular) y anillo papel (PC). Con `spread` en 0 quedan entrelazados:
+// el menta pasa por encima en el cruce de arriba y por debajo en el de abajo, con un corte del
+// color del fondo en cada cruce para que se lea el tejido.
+
+import { Theme } from "../theme.slint";
+
+export component LinkRings {
+    // 0 = entrelazados, 1 = separados hasta los bordes.
+    in property <float> spread: 0;
+    in property <color> phone-color: Theme.mint-signal;
+    in property <color> pc-color: Theme.paper;
+    // Color de lo que hay detrás: se usa para el corte de cada cruce.
+    in property <color> gap-color: Theme.island;
+    in property <length> stroke: 2px;
+
+    private property <float> w: root.width / 1px;
+    private property <float> h: root.height / 1px;
+    private property <float> sw: root.stroke / 1px;
+    private property <float> r: h / 2 - sw;
+    private property <float> d-min: r * 1.05;
+    private property <float> d-max: max(w - 2 * r - 2 * sw, d-min);
+    private property <float> d: d-min + (d-max - d-min) * clamp(root.spread, 0, 1);
+    private property <float> cy: h / 2;
+    private property <float> lx: w / 2 - d / 2;
+    private property <float> rx: w / 2 + d / 2;
+    // El tejido solo existe cuando los anillos se tocan.
+    private property <float> overlap: clamp((2 * r - sw - d) / (sw * 2), 0, 1);
+    private property <float> hh: Math.sqrt(max(r * r - d * d / 4, 0));
+    private property <angle> top-angle: Math.atan2(-hh, d / 2);
+    private property <angle> bottom-angle: Math.atan2(hh, -d / 2);
+    private property <angle> gap-span: 22deg;
+    private property <angle> ink-span: 30deg;
+    private property <float> gap-width: sw + 2 * max(1.5, sw * 0.9);
+
+    // Anillo del celular.
+    Path {
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        stroke: root.phone-color;
+        stroke-width: root.stroke;
+        MoveTo { x: root.lx - root.r; y: root.cy; }
+        ArcTo { x: root.lx + root.r; y: root.cy; radius-x: root.r; radius-y: root.r; sweep: true; }
+        ArcTo { x: root.lx - root.r; y: root.cy; radius-x: root.r; radius-y: root.r; sweep: true; }
+        Close { }
+    }
+
+    // Anillo de la PC, por encima.
+    Path {
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        stroke: root.pc-color;
+        stroke-width: root.stroke;
+        MoveTo { x: root.rx - root.r; y: root.cy; }
+        ArcTo { x: root.rx + root.r; y: root.cy; radius-x: root.r; radius-y: root.r; sweep: true; }
+        ArcTo { x: root.rx - root.r; y: root.cy; radius-x: root.r; radius-y: root.r; sweep: true; }
+        Close { }
+    }
+
+    // Cruce de arriba: el celular pasa por encima de la PC.
+    Path {
+        opacity: root.overlap;
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        stroke: root.gap-color;
+        stroke-width: root.gap-width * 1px;
+        MoveTo {
+            x: root.lx + root.r * Math.cos(root.top-angle - root.gap-span);
+            y: root.cy + root.r * Math.sin(root.top-angle - root.gap-span);
+        }
+        ArcTo {
+            x: root.lx + root.r * Math.cos(root.top-angle + root.gap-span);
+            y: root.cy + root.r * Math.sin(root.top-angle + root.gap-span);
+            radius-x: root.r;
+            radius-y: root.r;
+            sweep: true;
+        }
+    }
+
+    Path {
+        opacity: root.overlap;
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        stroke: root.phone-color;
+        stroke-width: root.stroke;
+        stroke-line-cap: round;
+        MoveTo {
+            x: root.lx + root.r * Math.cos(root.top-angle - root.ink-span);
+            y: root.cy + root.r * Math.sin(root.top-angle - root.ink-span);
+        }
+        ArcTo {
+            x: root.lx + root.r * Math.cos(root.top-angle + root.ink-span);
+            y: root.cy + root.r * Math.sin(root.top-angle + root.ink-span);
+            radius-x: root.r;
+            radius-y: root.r;
+            sweep: true;
+        }
+    }
+
+    // Cruce de abajo: la PC pasa por encima del celular (con su propio corte).
+    Path {
+        opacity: root.overlap;
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        stroke: root.gap-color;
+        stroke-width: root.gap-width * 1px;
+        MoveTo {
+            x: root.rx + root.r * Math.cos(root.bottom-angle - root.gap-span);
+            y: root.cy + root.r * Math.sin(root.bottom-angle - root.gap-span);
+        }
+        ArcTo {
+            x: root.rx + root.r * Math.cos(root.bottom-angle + root.gap-span);
+            y: root.cy + root.r * Math.sin(root.bottom-angle + root.gap-span);
+            radius-x: root.r;
+            radius-y: root.r;
+            sweep: true;
+        }
+    }
+
+    Path {
+        opacity: root.overlap;
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        stroke: root.pc-color;
+        stroke-width: root.stroke;
+        stroke-line-cap: round;
+        MoveTo {
+            x: root.rx + root.r * Math.cos(root.bottom-angle - root.ink-span);
+            y: root.cy + root.r * Math.sin(root.bottom-angle - root.ink-span);
+        }
+        ArcTo {
+            x: root.rx + root.r * Math.cos(root.bottom-angle + root.ink-span);
+            y: root.cy + root.r * Math.sin(root.bottom-angle + root.ink-span);
+            radius-x: root.r;
+            radius-y: root.r;
+            sweep: true;
+        }
+    }
+}
