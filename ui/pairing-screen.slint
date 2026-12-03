@@ -1,0 +1,492 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Vincular un celular. La PC no pide ningún clic: muestra el código y espera. Cuando el celular
+// lo lee, el código se apaga a tinta y los dos anillos se buscan hasta entrelazarse.
+
+import { Theme, Type, Space, Radius, Motion } from "theme.slint";
+import { PairingPhase, DeviceInfo } from "types.slint";
+import { Pulse } from "components/pulse.slint";
+import { LinkRings } from "components/link-rings.slint";
+import { QrCode } from "components/qr-code.slint";
+import { Rise, Label, Lip, Ripples, CountdownRing, Icon } from "components/decor.slint";
+import { Pill } from "components/controls.slint";
+
+// Un paso de la guía: número en mono, texto y una línea que lo une con el siguiente.
+component Step {
+    in property <string> number;
+    in property <string> text;
+    // done: ya pasó; active: es lo que toca ahora.
+    in property <bool> done;
+    in property <bool> active;
+    in property <bool> last;
+
+    min-height: 34px;
+
+    HorizontalLayout {
+        spacing: Space.s4;
+
+        Rectangle {
+            width: 26px;
+            dot := Rectangle {
+                y: 4px;
+                width: 26px;
+                height: 26px;
+                border-radius: self.width / 2;
+                background: root.done ? Theme.mint.with-alpha(0.14) : transparent;
+                border-width: 1px;
+                border-color: root.done ? Theme.mint.with-alpha(0.0) : root.active ? Theme.text-mid : Theme.hairline;
+                animate background, border-color { duration: Motion.medium; }
+
+                Text {
+                    text: root.number;
+                    font-family: Type.mono;
+                    font-size: 10px;
+                    font-weight: 500;
+                    color: root.done ? Theme.mint : root.active ? Theme.text-hi : Theme.text-lo;
+                    animate color { duration: Motion.medium; }
+                }
+            }
+
+            // Hilo hacia el siguiente paso; se llena de menta cuando el paso se cumple.
+            Rectangle {
+                visible: !root.last;
+                x: (parent.width - 1px) / 2;
+                y: dot.y + dot.height + 4px;
+                width: 1px;
+                height: parent.height - dot.height - 4px;
+                background: Theme.hairline;
+
+                Rectangle {
+                    y: 0;
+                    height: root.done ? parent.height : 0;
+                    background: Theme.mint.with-alpha(0.5);
+                    animate height {
+                        duration: Motion.medium;
+                        easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                    }
+                }
+            }
+        }
+
+        Text {
+            y: 4px;
+            height: 26px;
+            text: root.text;
+            font-size: Type.body;
+            vertical-alignment: center;
+            color: root.done ? Theme.text-mid : root.active ? Theme.text-hi : Theme.text-mid;
+            animate color { duration: Motion.medium; }
+        }
+    }
+}
+
+// Chip técnico del pie: ícono y texto en mono.
+component Fact {
+    in property <image> icon;
+    in property <string> text;
+
+    HorizontalLayout {
+        spacing: Space.s2;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 14px;
+                height: 14px;
+                source: root.icon;
+                tint: Theme.text-lo;
+            }
+        }
+        Label {
+            text: root.text;
+        }
+    }
+}
+
+export component PairingScreen {
+    in property <PairingPhase> phase: PairingPhase.waiting;
+    in property <bool> shown: true;
+    in property <DeviceInfo> this-pc;
+    in property <DeviceInfo> phone;
+    in property <string> qr-commands;
+    in property <int> qr-modules: 25;
+    in property <int> qr-badge-modules: 7;
+    // Segundos que le quedan al código de un solo uso.
+    in property <int> code-seconds-left: 60;
+    in property <int> code-lifetime: 60;
+
+    // Ya hay celulares vinculados: se puede volver al tablero sin vincular otro.
+    in property <bool> can-cancel;
+    callback cancel();
+
+    private property <bool> waiting: phase == PairingPhase.waiting;
+    private property <bool> linking: phase == PairingPhase.linking;
+    private property <bool> linked: phase == PairingPhase.linked;
+    private property <string> os-label: this-pc.os == "windows" ? "WINDOWS" : this-pc.os == "linux" ? "LINUX" : this-pc.os.to-uppercase();
+
+    // ── Columna izquierda: qué hacer ─────────────────────────────────────────────────────────
+    VerticalLayout {
+        x: Space.s10;
+        width: min(400px, root.width - card.width - Space.s10 * 2 - Space.s9);
+        alignment: center;
+        spacing: 0;
+
+        Rise {
+            shown: root.shown;
+            index: 0;
+            Label {
+                text: @tr("VINCULAR UN CELULAR");
+            }
+        }
+
+        Rectangle {
+            height: Space.s4;
+        }
+
+        Rise {
+            shown: root.shown;
+            index: 1;
+            Text {
+                text: @tr("Acerca tu");
+                font-size: Type.display;
+                font-weight: 600;
+                letter-spacing: Type.display-tracking;
+                color: Theme.text-hi;
+            }
+        }
+
+        Rise {
+            shown: root.shown;
+            index: 2;
+            Text {
+                // La palabra emotiva de la pantalla: la única en serif.
+                text: @tr("celular.");
+                font-family: Type.serif;
+                font-italic: true;
+                font-size: Type.accent;
+                color: Theme.mint;
+                height: 58px;
+                vertical-alignment: bottom;
+            }
+        }
+
+        Rectangle {
+            height: Space.s5;
+        }
+
+        Rise {
+            shown: root.shown;
+            index: 3;
+            Text {
+                text: @tr("Abre Kinlo en tu Android y apunta la cámara a este código. Se vinculan solos: sin cuentas, sin contraseñas y sin salir de tu red.");
+                wrap: word-wrap;
+                font-size: Type.body;
+                color: Theme.text-mid;
+            }
+        }
+
+        Rectangle {
+            height: Space.s7;
+        }
+
+        Rise {
+            shown: root.shown;
+            index: 4;
+            VerticalLayout {
+                spacing: 0;
+                Step {
+                    number: "01";
+                    text: @tr("Abre Kinlo en tu celular");
+                    done: !root.waiting;
+                    active: root.waiting;
+                }
+
+                Step {
+                    number: "02";
+                    text: @tr("Apunta la cámara al código");
+                    done: !root.waiting;
+                    active: root.waiting;
+                }
+
+                Step {
+                    number: "03";
+                    text: root.linked ? @tr("Listo: tu celular está cerca") : @tr("Mantenlo cerca para seguir conectado");
+                    done: root.linked;
+                    active: root.linking;
+                    last: true;
+                }
+            }
+        }
+    }
+
+    // ── Pie: con qué te estás vinculando ─────────────────────────────────────────────────────
+    Rise {
+        x: Space.s10;
+        y: root.height - self.height - Space.s8;
+        shown: root.shown;
+        index: 6;
+        HorizontalLayout {
+            spacing: Space.s6;
+            Fact {
+                icon: @image-url("icons/monitor.svg");
+                text: root.this-pc.name.to-uppercase() + " · " + root.os-label;
+            }
+
+            Fact {
+                icon: @image-url("icons/lock.svg");
+                text: @tr("SOLO RED LOCAL");
+            }
+
+            if root.can-cancel && root.waiting: VerticalLayout {
+                alignment: center;
+                Pill {
+                    text: @tr("VOLVER AL TABLERO");
+                    clicked => {
+                        root.cancel();
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Columna derecha: el código ──────────────────────────────────────────────────────────
+    ripples := Ripples {
+        x: card.x + card.width / 2 - self.width / 2;
+        y: card.y + card.height / 2 - self.height / 2;
+        width: 1px;
+        height: 1px;
+        base: card.width;
+        reach: 300px;
+        alive: root.waiting && root.shown;
+        color: Theme.mint;
+    }
+
+    card := Rise {
+        x: root.width - self.width - Space.s10;
+        y: (root.height - self.height) / 2;
+        width: 340px;
+        shown: root.shown;
+        index: 2;
+
+        Rectangle {
+            height: 56px + tile.height + Space.s6;
+            border-radius: Radius.card;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 18px;
+            drop-shadow-color: Theme.dark ? #00000066 : #1213181a;
+
+            Lip {
+                y: 0;
+            }
+
+            // Encabezado de la tarjeta: qué es y cuánto le queda.
+            HorizontalLayout {
+                y: 0;
+                height: 56px;
+                padding-left: Space.s6;
+                padding-right: Space.s5;
+                spacing: Space.s2;
+
+                Label {
+                    text: root.waiting ? @tr("CÓDIGO DE UN SOLO USO") : root.linking ? @tr("VINCULANDO") : @tr("VINCULADO");
+                    color: root.waiting ? Theme.text-lo : Theme.mint;
+                    animate color { duration: Motion.medium; }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                timer := HorizontalLayout {
+                    spacing: Space.s2;
+                    opacity: root.waiting ? 1 : 0;
+                    animate opacity { duration: Motion.short; }
+                    VerticalLayout {
+                        alignment: center;
+                        CountdownRing {
+                            width: 14px;
+                            height: 14px;
+                            progress: root.code-seconds-left / max(root.code-lifetime, 1);
+                            color: root.code-seconds-left <= 10 ? Theme.coral : Theme.text-mid;
+                            animate progress { duration: 900ms; easing: ease-in-out; }
+                        }
+                    }
+                    Label {
+                        text: Math.floor(root.code-seconds-left / 60) + ":" + (Math.mod(root.code-seconds-left, 60) < 10 ? "0" : "") + Math.mod(root.code-seconds-left, 60);
+                        color: Theme.text-mid;
+                    }
+                }
+            }
+
+            tile := Rectangle {
+                x: Space.s6;
+                y: 56px;
+                width: parent.width - Space.s6 * 2;
+                height: self.width;
+                border-radius: Radius.tile;
+                background: Theme.paper;
+                clip: true;
+
+                // Cuando el iris ya cubrió el código, el mosaico entero pasa a tinta para que el
+                // suavizado de las esquinas no deje un filo de papel.
+                states [
+                    inked when !root.waiting: {
+                        background: Theme.island;
+                        in {
+                            animate background {
+                                delay: 260ms;
+                                duration: Motion.short;
+                            }
+                        }
+                    }
+                ]
+
+                qr := QrCode {
+                    // Margen de 3 módulos alrededor: el código respira y se lee mejor.
+                    width: parent.width * root.qr-modules / (root.qr-modules + 6);
+                    height: self.width;
+                    commands: root.qr-commands;
+                    modules: root.qr-modules;
+                    badge-modules: root.qr-badge-modules;
+                }
+
+                // El logo del centro del código crece hasta cubrir el mosaico: el código «se
+                // abre» y de él salen los anillos que buscan al celular.
+                iris := Rectangle {
+                    width: qr.badge-size;
+                    height: self.width;
+                    border-radius: self.width * 0.3;
+                    background: Theme.island;
+                    opacity: 0;
+
+                    states [
+                        open when !root.waiting: {
+                            // Un poco más grande que el mosaico: el recorte evita un filo de papel.
+                            width: tile.width + 6px;
+                            border-radius: Radius.tile;
+                            opacity: 1;
+                            in {
+                                animate width, border-radius {
+                                    duration: Motion.morph;
+                                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                                }
+                            }
+                            out {
+                                animate opacity { duration: Motion.short; }
+                            }
+                        }
+                    ]
+                }
+
+                // Destello menta al entrelazarse.
+                flash := Rectangle {
+                    width: 60px;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    border-width: 1.5px;
+                    border-color: Theme.mint-signal.with-alpha(0.9);
+                    opacity: 0;
+
+                    states [
+                        burst when root.linked: {
+                            width: parent.width * 1.5;
+                            border-color: Theme.mint-signal.with-alpha(0);
+                            opacity: 1;
+                            in {
+                                animate width, border-color {
+                                    delay: 300ms;
+                                    duration: 1000ms;
+                                    easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                                }
+                            }
+                        }
+                    ]
+                }
+
+                rings := LinkRings {
+                    // Reposo: exactamente encima del logo del código, para que el salto no se note.
+                    width: qr.badge-size * 0.74;
+                    height: qr.badge-size * 0.44;
+                    stroke: max(1.6px, qr.badge-size * 0.06);
+                    gap-color: Theme.island;
+                    opacity: 0;
+                    // Separados → buscándose al ritmo del Latido → entrelazados con resorte. La
+                    // respiración va aparte para que el resorte no la suavice: en cada golpe los
+                    // anillos se inclinan uno hacia el otro.
+                    private property <float> base: 0;
+                    private property <float> breath: 0;
+                    spread: self.base + 0.14 * self.breath * (1 - Pulse.beat);
+
+                    states [
+                        joined when root.linked: {
+                            width: tile.width * 0.62;
+                            height: tile.width * 0.3;
+                            stroke: 3px;
+                            opacity: 1;
+                            base: 0;
+                            breath: 0;
+                            in {
+                                animate base {
+                                    duration: Motion.morph;
+                                    easing: cubic-bezier(0.34, 1.56, 0.5, 1);
+                                }
+                                animate breath { duration: 160ms; }
+                            }
+                        }
+                        seeking when root.linking: {
+                            width: tile.width * 0.62;
+                            height: tile.width * 0.3;
+                            stroke: 3px;
+                            opacity: 1;
+                            base: 0.72;
+                            breath: 1;
+                            in {
+                                animate width, height, stroke {
+                                    duration: Motion.morph;
+                                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                                }
+                                animate base {
+                                    delay: 160ms;
+                                    duration: Motion.expand + 200ms;
+                                    easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                                }
+                                animate breath {
+                                    delay: Motion.expand;
+                                    duration: Motion.medium;
+                                }
+                            }
+                        }
+                    ]
+                }
+
+                // El nombre del celular aparece bajo los anillos.
+                phone-name := Text {
+                    y: parent.height * 0.74;
+                    text: root.phone.name.to-uppercase();
+                    color: Theme.on-island-mid;
+                    font-family: Type.mono;
+                    font-size: Type.label;
+                    font-weight: 500;
+                    letter-spacing: Type.label-tracking;
+                    opacity: 0;
+
+                    states [
+                        named when !root.waiting: {
+                            opacity: 1;
+                            in {
+                                animate opacity {
+                                    delay: 320ms;
+                                    duration: Motion.medium;
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    }
+}

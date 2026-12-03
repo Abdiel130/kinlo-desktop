@@ -36,7 +36,8 @@ celular físicamente cerca**.
 - [ ] **Spotify Developer:** revisar la app registrada, su modo y los scopes:
       `user-read-playback-state`, `user-modify-playback-state`,
       `user-read-currently-playing`, `user-library-read`, `user-library-modify`,
-      `playlist-read-private`, `playlist-modify-private`, `playlist-modify-public`.
+      `playlist-read-private`. Sin `playlist-modify-*`: Kinlo no edita
+      playlists (ver «Alcance» en [licensing.md](licensing.md)).
 - [ ] Prototipo mínimo: `btleplug` en Windows y Linux detecta un anuncio BLE del
       celular.
 
@@ -50,8 +51,8 @@ celular físicamente cerca**.
 - [ ] Descubrimiento: última IP, mDNS, difusión UDP e IP manual.
 - [ ] Login de Spotify (PKCE) en el celular.
 - [ ] Canción actual con portada, progreso, controles, seek y volumen.
-- [ ] **Me gusta / quitar me gusta.**
-- [ ] Playlists: verlas y ponerlas a sonar.
+- [ ] **Me gusta / quitar me gusta** (solo en «Tus me gusta»).
+- [ ] Playlists: verlas y ponerlas a sonar, sin crearlas ni editarlas.
 - [ ] Cola: verla y agregar canciones.
 - [ ] Búsqueda y reproducción.
 - [ ] Ícono en la bandeja y comandos `kinlo like|next|prev|play-pause`.
@@ -69,10 +70,20 @@ celular físicamente cerca**.
 
 - [ ] WhatsApp lite: ver mensajes y responder con la respuesta rápida.
 - [ ] "Moods": accesos rápidos a playlists favoritas.
-- [ ] Agregar la canción actual a una playlist específica.
 - [ ] Comandos remotos: bloquear la PC, silenciar.
 - [ ] Modo solo Bluetooth (control básico sin Wi-Fi compartido).
 - [ ] Confirmación en el celular en cada conexión, por PC.
+
+## Antes de la versión final
+
+- [x] Escritorio: pantalla «Acerca de» con avisos legales, `AboutSlint` y el
+      listado de licencias de terceros embebido.
+- [x] Android: pantalla «Acerca de» con avisos legales, créditos y licencias
+      de terceros generadas desde Gradle.
+- [x] Términos y marca de Spotify revisados. Detalle en
+      [licensing.md](licensing.md).
+- [ ] Decidir cómo obtiene cada persona su Client ID de Spotify: el modo
+      desarrollo admite 5 usuarios y la cuota extendida solo se da a empresas.
 
 ## Plan B
 
