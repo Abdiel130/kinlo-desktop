@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+import { VerticalBox } from "std-widgets.slint";
+
+export component AppWindow inherits Window {
+    title: @tr("Kinlo");
+    preferred-width: 420px;
+    preferred-height: 260px;
+
+    in property <string> status: @tr("Buscando tu celular cerca…");
+
+    VerticalBox {
+        alignment: center;
+
+        Text {
+            text: @tr("Kinlo");
+            font-size: 28px;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: root.status;
+            horizontal-alignment: center;
+        }
+    }
+}

@@ -1,0 +1,23 @@
+[package]
+name = "kinlo"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.85"
+description = "Hub de escritorio de Kinlo: controla tu celular Android desde la PC, solo en red local y con el celular cerca."
+license = "GPL-3.0-only"
+repository = "https://github.com/Abdiel130/kinlo-desktop"
+readme = "README.md"
+publish = false
+
+[dependencies]
+slint = "1"
+
+[build-dependencies]
+slint-build = "1"
+
+# Un solo binario pequeño y sin símbolos de depuración.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,48 @@
+# Estándares de código — Kinlo (escritorio)
+
+Reglas para cualquier persona o agente que escriba código en este repositorio. El
+contexto está en [README.md](README.md), [docs/architecture.md](docs/architecture.md)
+y [protocol/PROTOCOL.md](protocol/PROTOCOL.md).
+
+Principio rector: **antes de crear algo, busca lo que ya existe.**
+
+## 1. Reglas que no se negocian
+
+1. **Nada sale de la red local.** Ningún módulo habla con internet, salvo las
+   portadas del CDN de Spotify que se muestran en la UI.
+2. **La PC nunca guarda ni pide credenciales de Spotify.**
+3. **Sin presencia válida, no hay sesión.** Todo acceso al celular pasa por el
+   módulo de presencia.
+4. **El protocolo manda.** Un mensaje nuevo se documenta primero en
+   `protocol/PROTOCOL.md` y después se implementa, aquí y en `kinlo-android`.
+5. **Un solo binario.** Nada de archivos auxiliares obligatorios junto al
+   ejecutable; los recursos se embeben.
+6. **Cero texto visible en Rust.** Los textos van en los `.slint` con `@tr(...)`.
+
+## 2. Estilo de Rust
+
+- `cargo fmt` y `cargo clippy --all-targets -- -D warnings` sin advertencias.
+- Nada de `unwrap()` ni `expect()` fuera de `main`, `build.rs` y las pruebas.
+  Los errores se propagan con `?` y tipos propios (`thiserror`).
+- Asíncrono con `tokio`. La UI de Slint nunca se bloquea: el trabajo pesado va
+  en tareas y se devuelve con `slint::invoke_from_event_loop`.
+- Módulos pequeños por dominio: `transport`, `presence`, `discovery`, `media`,
+  `ipc`, `ui`.
+- Comentarios y documentación en español; identificadores en inglés.
+- Cabecera SPDX en cada `.rs` y `.slint`: `// SPDX-License-Identifier: GPL-3.0-only` +
+  `// Copyright (C) 2026 Abdiel Chávez`. El proyecto es GPL-3.0-only con [CLA](CLA.md).
+
+## 3. Antes de dar algo por terminado
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+## 4. Registro de cambios
+
+Todo cambio que se pueda **notar usando la app** se anota en
+[CHANGELOG.md](CHANGELOG.md) bajo `## [Unreleased]`. Al publicar una versión se
+ejecuta `./up-version.sh`, que mueve `Cargo.toml`, el README y el CHANGELOG
+juntos.

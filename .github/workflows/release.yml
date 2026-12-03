@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: El tag coincide con la versión
+        run: |
+          want="v$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "El tag $GITHUB_REF_NAME no coincide con Cargo.toml ($want). Usa ./up-version.sh." >&2
+            exit 1
+          fi
+          grep -q "^## \[${want#v}\]" CHANGELOG.md || { echo "CHANGELOG.md no tiene la sección [${want#v}]." >&2; exit 1; }
+
+  # Antes de publicar, el mismo control de calidad que CI: si falla, no hay release.
+  build:
+    needs: verify
+    name: Compilar ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, bin: kinlo, asset: kinlo-linux-x86_64 }
+          - { os: windows-latest, bin: kinlo.exe, asset: kinlo-windows-x86_64.exe }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias de Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Preparar binario
+        shell: bash
+        run: mkdir dist && cp "target/release/${{ matrix.bin }}" "dist/${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+
+  release:
+    needs: build
+    # Las versiones 0.x no son estables: se verifican, pero no se publican.
+    if: ${{ !startsWith(github.ref_name, 'v0.') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Sumas de verificación
+        run: cd dist && sha256sum * > checksums.txt
+      - name: Notas desde CHANGELOG.md
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" --title "Kinlo escritorio $GITHUB_REF_NAME" --notes-file notes.md --verify-tag dist/*
