@@ -66,7 +66,7 @@ jobs:
           else
             cp "target/release/${{ matrix.bin }}" "dist/${{ matrix.asset }}"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
