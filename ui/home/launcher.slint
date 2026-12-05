@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// El lanzador: una barra para buscar y una cuadrícula de acciones. Escribir filtra al instante
+// y los mosaicos que quedan se reacomodan con resorte; ENTER abre la primera coincidencia y las
+// flechas eligen otra. Así, casi todo está a una tecla o a un clic.
+
+import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
+import { ActionTile, ActionDef, ActionId } from "../types.slint";
+import { Label, Icon, Lip } from "../components/decor.slint";
+import { Keycap } from "../components/controls.slint";
+import { Format } from "../components/format.slint";
+
+// Un mosaico del lanzador.
+component ActionTileView {
+    in property <ActionTile> tile;
+    in property <bool> enabled: true;
+    // Elegido con el teclado: ENTER lo abre.
+    in property <bool> selected;
+    // Su pantalla está abierta: el mosaico se volvió esa pantalla y aquí no se ve.
+    in property <bool> lifted;
+    // Pedidos de abrir desde fuera (teclado, la Isla): si el pedido es para este, se abre.
+    in property <int> request-seq;
+    in property <bool> requested;
+    callback clicked();
+
+    // El último lugar donde coincidió: un mosaico que deja de coincidir se desvanece ahí.
+    out property <int> spot;
+    init => {
+        root.spot = max(root.tile.slot, 0);
+    }
+    changed tile => {
+        if root.tile.slot >= 0 {
+            root.spot = root.tile.slot;
+        }
+    }
+
+    private property <bool> hidden: root.tile.slot < 0;
+    private property <bool> hot: touch.has-hover && root.enabled && !root.hidden;
+    private property <length> inset: root.hidden ? 10px : touch.pressed && root.enabled ? 3px : 0;
+    animate inset {
+        duration: root.hidden ? Motion.short : Motion.micro;
+        easing: ease-out;
+    }
+
+    changed request-seq => {
+        if root.requested && root.enabled && !root.hidden {
+            root.clicked();
+        }
+    }
+
+    opacity: root.hidden || root.lifted ? 0 : root.enabled ? 1 : 0.42;
+    animate opacity {
+        duration: root.lifted ? 60ms : Motion.short;
+        easing: ease-out;
+    }
+
+    shell := Rectangle {
+        x: root.inset;
+        y: root.inset;
+        width: root.width - root.inset * 2;
+        height: root.height - root.inset * 2;
+        border-radius: Radius.tile;
+        background: root.hot ? Theme.surface-raised : Theme.surface;
+        border-width: root.selected ? 1.5px : 1px;
+        border-color: root.selected ? Theme.text-mid : root.hot ? Theme.text-lo.with-alpha(0.45) : Theme.hairline;
+        animate background, border-color { duration: Motion.micro; }
+
+        Lip {
+            y: 0;
+            radius: Radius.tile;
+        }
+
+        // Ícono en su ficha: se invierte y sube un poco al pasar el mouse.
+        chip := Rectangle {
+            x: Space.s4;
+            y: root.hot ? Space.s4 - 2px : Space.s4;
+            width: 42px;
+            height: 42px;
+            border-radius: Radius.glyph;
+            background: root.hot ? Theme.text-hi : Theme.surface-raised;
+            border-width: root.hot ? 0 : 1px;
+            border-color: Theme.hairline;
+            animate y {
+                duration: Motion.medium;
+                easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+            }
+            animate background { duration: Motion.short; }
+
+            Icon {
+                width: 20px;
+                height: 20px;
+                source: root.tile.def.icon;
+                tint: root.hot ? Theme.bg : Theme.text-hi;
+                animate tint { duration: Motion.short; }
+            }
+        }
+
+        // Esquina: lo pendiente, ENTER si está elegido o la flecha al pasar el mouse.
+        Rectangle {
+            x: parent.width - self.width - Space.s4;
+            y: Space.s4;
+            width: 56px;
+            height: 22px;
+
+            if root.tile.badge > 0 && !root.selected: Rectangle {
+                x: parent.width - self.width;
+                width: max(22px, count.preferred-width + Space.s3);
+                border-radius: self.height / 2;
+                background: Theme.text-hi;
+                count := Text {
+                    text: Format.badge(root.tile.badge);
+                    font-family: Type.mono;
+                    font-size: 11px;
+                    font-weight: 500;
+                    color: Theme.bg;
+                }
+            }
+
+            Keycap {
+                x: parent.width - self.width;
+                text: @tr("ENTER");
+                opacity: root.selected ? 1 : 0;
+                animate opacity { duration: Motion.micro; }
+            }
+
+            Icon {
+                x: parent.width - self.width;
+                y: root.hot ? 2px : 6px;
+                width: 18px;
+                height: 18px;
+                source: @image-url("../icons/arrow-up-right.svg");
+                tint: Theme.text-mid;
+                opacity: root.hot && root.tile.badge == 0 && !root.selected ? 1 : 0;
+                animate opacity { duration: Motion.micro; }
+                animate y {
+                    duration: Motion.short;
+                    easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                }
+            }
+        }
+
+        // Título siempre; la descripción sube al pasar el mouse y empuja al título.
+        VerticalLayout {
+            padding: Space.s4;
+            spacing: 0;
+            alignment: end;
+            Text {
+                text: root.tile.def.title;
+                font-size: Type.body;
+                font-weight: 600;
+                color: Theme.text-hi;
+                overflow: elide;
+            }
+            Rectangle {
+                height: root.hot || root.selected ? 21px : 0;
+                clip: true;
+                animate height {
+                    duration: Motion.short;
+                    easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                }
+                Text {
+                    y: 3px;
+                    width: parent.width;
+                    text: root.tile.def.caption;
+                    font-size: Type.small;
+                    color: Theme.text-mid;
+                    overflow: elide;
+                    opacity: root.hot || root.selected ? 1 : 0;
+                    animate opacity {
+                        delay: root.hot || root.selected ? 60ms : 0;
+                        duration: Motion.short;
+                    }
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled && !root.hidden;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Rectángulo de un mosaico, para que su pantalla crezca desde ahí.
+export struct TileRect {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+// La cuadrícula. Las posiciones salen del lugar (`slot`) que Rust le da a cada mosaico, así un
+// mosaico conserva su instancia al filtrar y puede deslizarse a su nuevo sitio.
+export component ActionGrid {
+    in property <[ActionTile]> tiles;
+    // Cuántos coinciden con la búsqueda.
+    in property <int> count;
+    in property <bool> linked;
+    in property <int> selected: -1;
+    in property <bool> lifted;
+    in property <ActionId> lifted-id;
+    in property <ActionId> requested;
+    in property <int> request-seq;
+    callback launch(ActionDef, TileRect);
+
+    out property <length> gap: Space.s3;
+    out property <int> columns: max(2, floor((root.width + root.gap) / (140px + root.gap)));
+    out property <length> tile-width: (root.width - root.gap * (root.columns - 1)) / root.columns;
+    out property <length> tile-height: 120px;
+    private property <int> rows: ceil(max(root.count, 1) / root.columns);
+
+    height: root.rows * (root.tile-height + root.gap) - root.gap;
+    animate height {
+        duration: Motion.medium;
+        easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+    }
+
+    for tile[i] in root.tiles: ActionTileView {
+        x: Math.mod(self.spot, root.columns) * (root.tile-width + root.gap);
+        y: floor(self.spot / root.columns) * (root.tile-height + root.gap);
+        width: root.tile-width;
+        height: root.tile-height;
+        animate x, y {
+            duration: 460ms;
+            easing: cubic-bezier(0.34, 1.2, 0.5, 1);
+        }
+
+        tile: tile;
+        enabled: root.linked || !tile.def.needs-link;
+        selected: tile.slot >= 0 && tile.slot == root.selected;
+        lifted: root.lifted && root.lifted-id == tile.def.id;
+        request-seq: root.request-seq;
+        requested: root.requested == tile.def.id;
+        clicked => {
+            root.launch(tile.def, { x: self.x, y: self.y, width: self.width, height: self.height });
+        }
+    }
+}
+
+// La barra de búsqueda. Tiene el foco siempre que el tablero está a la vista: basta con escribir.
+export component CommandBar {
+    out property <string> query: input.text;
+    callback edited(string);
+    // ENTER.
+    callback submit();
+    // Flechas: columnas (dx) y filas (dy).
+    callback step(int, int);
+    callback escape();
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    public function clear() {
+        input.text = "";
+        root.edited("");
+    }
+
+    height: 54px;
+
+    keys := FocusScope {
+        // Las flechas, ENTER y ESC van al lanzador antes que al campo de texto.
+        capture-key-pressed(event) => {
+            if event.text == Key.UpArrow {
+                root.step(0, -1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.step(0, 1);
+                return accept;
+            }
+            // Izquierda y derecha mueven el cursor del texto mientras haya algo escrito.
+            if event.text == Key.LeftArrow && input.text == "" {
+                root.step(-1, 0);
+                return accept;
+            }
+            if event.text == Key.RightArrow && input.text == "" {
+                root.step(1, 0);
+                return accept;
+            }
+            if event.text == Key.Return {
+                root.submit();
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.escape();
+                return accept;
+            }
+            reject
+        }
+
+        shell := Rectangle {
+            border-radius: self.height / 2;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: input.has-focus && input.text != "" ? Theme.text-lo : Theme.hairline;
+            animate border-color { duration: Motion.short; }
+
+            Lip {
+                y: 0;
+                radius: shell.height / 2;
+            }
+
+            HorizontalLayout {
+                padding-left: Space.s5;
+                padding-right: Space.s3 + 2px;
+                spacing: Space.s3;
+
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        width: 19px;
+                        height: 19px;
+                        source: @image-url("../icons/search.svg");
+                        tint: input.text != "" ? Theme.text-hi : Theme.text-lo;
+                        animate tint { duration: Motion.short; }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+
+                    Text {
+                        x: 0;
+                        width: parent.width;
+                        text: @tr("Busca una acción o solo escribe");
+                        font-size: Type.body + 1px;
+                        color: Theme.text-lo;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        opacity: input.text == "" ? 1 : 0;
+                        animate opacity { duration: Motion.micro; }
+                    }
+
+                    input := TextInput {
+                        width: parent.width;
+                        height: parent.height;
+                        font-size: Type.body + 1px;
+                        color: Theme.text-hi;
+                        vertical-alignment: center;
+                        single-line: true;
+                        selection-background-color: Theme.text-lo.with-alpha(0.4);
+                        edited => {
+                            root.edited(self.text);
+                        }
+                    }
+                }
+
+                // A la derecha, el atajo que importa en este momento.
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: Space.s2;
+                        alignment: end;
+                        Label {
+                            text: input.text == "" ? @tr("FLECHAS PARA ELEGIR") : @tr("BORRAR");
+                            font-size: 10px;
+                            vertical-alignment: center;
+                        }
+                        Keycap {
+                            text: input.text == "" ? "↑↓" : @tr("ESC");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,543 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Notificaciones del celular agrupadas por app, como en Android. Cerrado, un grupo muestra la más
+// reciente con las demás apiladas detrás; un clic lo abre. Descartar algo lo encoge y lo desliza
+// antes de quitarlo, para que la lista nunca salte.
+
+import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
+import { NotificationGroup, NotificationItem } from "../types.slint";
+import { Label, Icon, ScrollHint, EdgeFade } from "../components/decor.slint";
+import { TextButton } from "../components/controls.slint";
+import { Format } from "../components/format.slint";
+
+// Ícono de la app; mientras no llega, una campana sobre su color.
+component AppBadge {
+    in property <NotificationGroup> group;
+    in property <length> size: 26px;
+    width: root.size;
+    height: root.size;
+
+    Rectangle {
+        border-radius: root.size * 0.32;
+        background: root.group.tint;
+        clip: true;
+
+        Icon {
+            visible: root.group.icon.width == 0;
+            width: root.size * 0.56;
+            height: self.width;
+            source: @image-url("../icons/bell.svg");
+            tint: #ffffff;
+        }
+
+        Image {
+            visible: root.group.icon.width > 0;
+            source: root.group.icon;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+}
+
+// Botón pequeño para descartar, que aparece al pasar el mouse.
+component Dismiss {
+    in property <bool> shown;
+    callback clicked();
+    width: 24px;
+    height: 24px;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Motion.micro; }
+
+    Rectangle {
+        border-radius: self.width / 2;
+        background: touch.has-hover ? Theme.surface : Theme.surface.with-alpha(0);
+        border-width: 1px;
+        border-color: touch.has-hover ? Theme.text-lo : Theme.hairline;
+        animate background, border-color { duration: Motion.micro; }
+    }
+
+    Icon {
+        width: 13px;
+        height: 13px;
+        source: @image-url("../icons/close.svg");
+        tint: touch.has-hover ? Theme.text-hi : Theme.text-mid;
+    }
+
+    touch := TouchArea {
+        enabled: root.shown;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Algo que se va: se encoge y se desliza a la derecha antes de avisar que ya se fue.
+component Leaving inherits Rectangle {
+    clip: true;
+    in-out property <bool> leaving;
+    in property <length> full;
+    in property <duration> delay;
+    callback gone();
+
+    height: root.leaving ? 0 : root.full;
+    opacity: root.leaving ? 0 : 1;
+    animate height {
+        delay: root.leaving ? root.delay + 80ms : 0;
+        duration: Motion.medium;
+        easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+    }
+    animate opacity {
+        delay: root.leaving ? root.delay : 0;
+        duration: Motion.short;
+        easing: ease-out;
+    }
+
+    body := Rectangle {
+        x: root.leaving ? 28px : 0;
+        width: root.width;
+        height: root.full;
+        y: 0;
+        animate x {
+            delay: root.delay;
+            duration: Motion.short;
+            easing: ease-in;
+        }
+        @children
+    }
+
+    Timer {
+        interval: root.delay + Motion.medium + 80ms;
+        running: root.leaving;
+        triggered => {
+            self.running = false;
+            root.gone();
+        }
+    }
+}
+
+// Una notificación dentro de un grupo abierto.
+component ItemRow {
+    in property <NotificationItem> item;
+    in property <bool> first;
+    callback dismiss();
+
+    private property <bool> leaving;
+    height: shrink.height;
+
+    // Ancestro de todo: así sabe del mouse aunque esté sobre el botón de descartar.
+    hover := TouchArea {
+        shrink := Leaving {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            leaving: root.leaving;
+            full: row.preferred-height;
+            gone => {
+                root.dismiss();
+            }
+
+            row := VerticalLayout {
+                x: 0;
+                width: parent.width;
+                padding-top: root.first ? 0 : Space.s2;
+                padding-bottom: Space.s3;
+                spacing: 3px;
+
+                // Línea divisoria entre notificaciones.
+                if !root.first: Rectangle {
+                    height: 1px;
+                    background: Theme.hairline;
+                }
+                if !root.first: Rectangle {
+                    height: Space.s2;
+                }
+
+                HorizontalLayout {
+                    spacing: Space.s2;
+                    Text {
+                        text: root.item.title;
+                        font-size: Type.body - 1px;
+                        font-weight: 600;
+                        color: Theme.text-hi;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 44px;
+                        height: 22px;
+                        Label {
+                            x: parent.width - self.width;
+                            text: Format.ago(root.item.minutes-ago);
+                            font-size: 10px;
+                            opacity: hover.has-hover ? 0 : 1;
+                            animate opacity { duration: Motion.micro; }
+                        }
+                        Dismiss {
+                            x: parent.width - self.width;
+                            y: (parent.height - self.height) / 2;
+                            shown: hover.has-hover;
+                            clicked => {
+                                root.leaving = true;
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: root.item.text;
+                    font-size: Type.small;
+                    color: Theme.text-mid;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 3 * 18px;
+                }
+            }
+        }
+    }
+}
+
+export component NotificationCard {
+    in property <NotificationGroup> group;
+    // Orden en la lista: escalona la entrada y el «limpiar todo».
+    in property <int> order;
+    // Se está limpiando todo: esta tarjeta también se va, en su turno.
+    in property <bool> clearing;
+    callback dismiss-item(int);
+    callback dismiss-group();
+
+    private property <bool> expanded;
+    private property <bool> leaving: root.clearing;
+    private property <int> count: root.group.items.length;
+    private property <NotificationItem> latest: root.count > 0 ? root.group.items[0] : { };
+    // Las tarjetas apiladas que asoman abajo cuando está cerrado.
+    private property <length> peek: root.expanded ? 0 : root.count > 2 ? 12px : root.count > 1 ? 6px : 0;
+    private property <length> card-height: (root.expanded ? expanded-body.preferred-height : compact-body.preferred-height) + header.preferred-height;
+
+    height: shrink.height;
+
+    shrink := Leaving {
+        x: 0;
+        y: 0;
+        width: root.width;
+        leaving: root.leaving;
+        delay: root.clearing ? 45ms * root.order : 0;
+        full: root.card-height + root.peek + Space.s2;
+        gone => {
+            root.dismiss-group();
+        }
+
+        // Las de atrás: más angostas y más tenues conforme se alejan.
+        for layer in 2: Rectangle {
+            x: Space.s3 * (layer + 1);
+            y: root.card-height - 12px + (layer + 1) * 6px;
+            width: parent.width - Space.s3 * 2 * (layer + 1);
+            height: 14px;
+            border-radius: Radius.inner - 4px;
+            background: Theme.surface-raised.mix(Theme.surface, 0.7 - layer * 0.25);
+            border-width: 1px;
+            border-color: Theme.hairline;
+            opacity: (layer == 0 ? root.count > 1 : root.count > 2) && !root.expanded ? 1 : 0;
+            animate opacity { duration: Motion.short; }
+        }
+
+        card := Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: root.card-height;
+            border-radius: Radius.inner;
+            background: Theme.surface-raised;
+            border-width: 1px;
+            border-color: touch.has-hover && !root.expanded ? Theme.text-lo.with-alpha(0.5) : Theme.hairline;
+            clip: true;
+            animate height {
+                duration: Motion.medium;
+                easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+            }
+            animate border-color { duration: Motion.micro; }
+
+            // Toda la tarjeta: un clic la abre. Es ancestro del contenido para saber del mouse
+            // aunque esté sobre un botón.
+            touch := TouchArea {
+                mouse-cursor: root.expanded ? default : pointer;
+                clicked => {
+                    root.expanded = true;
+                }
+
+                // El encabezado pliega y despliega.
+                head := TouchArea {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: header.preferred-height;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.expanded = !root.expanded;
+                    }
+
+                    header := HorizontalLayout {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        padding: Space.s3;
+                        padding-bottom: Space.s2;
+                        spacing: Space.s2;
+
+                        AppBadge {
+                            group: root.group;
+                        }
+                        Text {
+                            text: root.group.app;
+                            font-size: Type.small;
+                            font-weight: 600;
+                            color: Theme.text-hi;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Label {
+                            visible: root.count > 1;
+                            text: "· \{root.count}";
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Image {
+                                width: 12px;
+                                height: 12px;
+                                source: @image-url("../icons/chevron-down.svg");
+                                colorize: head.has-hover ? Theme.text-hi : Theme.text-lo;
+                                rotation-angle: root.expanded ? 180deg : 0deg;
+                                opacity: touch.has-hover && root.count > 1 ? 1 : 0;
+                                animate rotation-angle {
+                                    duration: Motion.medium;
+                                    easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+                                }
+                                animate opacity { duration: Motion.micro; }
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        // A la derecha: hace cuánto o, con el mouse encima, descartar el grupo.
+                        Rectangle {
+                            width: 48px;
+                            Label {
+                                x: parent.width - self.width;
+                                text: Format.ago(root.latest.minutes-ago);
+                                font-size: 10px;
+                                opacity: touch.has-hover ? 0 : 1;
+                                animate opacity { duration: Motion.micro; }
+                            }
+                            Dismiss {
+                                x: parent.width - self.width;
+                                shown: touch.has-hover;
+                                clicked => {
+                                    root.leaving = true;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Cerrado: la más reciente, en dos líneas como mucho.
+                compact-body := VerticalLayout {
+                    x: 0;
+                    width: parent.width;
+                    y: head.height;
+                    height: self.preferred-height;
+                    padding-left: Space.s3;
+                    padding-right: Space.s3;
+                    padding-bottom: Space.s3;
+                    spacing: 2px;
+                    opacity: root.expanded ? 0 : 1;
+                    animate opacity { duration: root.expanded ? 90ms : Motion.short; }
+
+                    Text {
+                        text: root.latest.title;
+                        font-size: Type.body - 1px;
+                        font-weight: 600;
+                        color: Theme.text-hi;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.latest.text;
+                        font-size: Type.small;
+                        color: Theme.text-mid;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 2 * 18px;
+                    }
+                }
+
+                // Abierto: todas, cada una con su descarte.
+                expanded-body := VerticalLayout {
+                    x: 0;
+                    width: parent.width;
+                    y: head.height;
+                    height: self.preferred-height;
+                    padding-left: Space.s3;
+                    padding-right: Space.s3;
+                    padding-bottom: Space.s1;
+                    visible: self.opacity > 0;
+                    opacity: root.expanded ? 1 : 0;
+                    animate opacity {
+                        delay: root.expanded ? 80ms : 0;
+                        duration: root.expanded ? Motion.short : 90ms;
+                    }
+
+                    for item[i] in root.group.items: ItemRow {
+                        item: item;
+                        first: i == 0;
+                        dismiss => {
+                            root.dismiss-item(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// La sección completa: encabezado con el total, la lista y su estado vacío.
+export component NotificationStack {
+    in property <[NotificationGroup]> groups;
+    in property <int> total;
+    in property <bool> linked;
+    callback dismiss-item(int, int);
+    callback dismiss-group(int);
+    callback clear-all();
+
+    private property <bool> clearing;
+
+    VerticalLayout {
+        spacing: Space.s3;
+
+        HorizontalLayout {
+            spacing: Space.s2;
+            Label {
+                text: @tr("NOTIFICACIONES");
+            }
+            // Total en una cápsula, solo si hay algo.
+            if root.total > 0: Rectangle {
+                width: count.preferred-width + Space.s3;
+                height: 18px;
+                y: 1px;
+                border-radius: self.height / 2;
+                background: Theme.text-hi;
+                count := Text {
+                    text: Format.badge(root.total);
+                    font-family: Type.mono;
+                    font-size: 10px;
+                    font-weight: 500;
+                    color: Theme.bg;
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            TextButton {
+                visible: root.groups.length > 0 && root.linked;
+                text: @tr("LIMPIAR");
+                clicked => {
+                    root.clearing = true;
+                }
+            }
+        }
+
+        // Ocupa todo lo que sobra. Sin el máximo explícito, la lista vacía le prestaría al
+        // contenedor un alto máximo de cero y el resto del panel se estiraría.
+        Rectangle {
+            vertical-stretch: 1;
+            max-height: 100000px;
+
+            flick := Flickable {
+                viewport-height: list.preferred-height;
+                interactive: true;
+
+                list := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: flick.width;
+                    height: self.preferred-height;
+                    alignment: start;
+                    for group[i] in root.groups: NotificationCard {
+                        group: group;
+                        order: i;
+                        clearing: root.clearing;
+                        dismiss-item(item) => {
+                            root.dismiss-item(i, item);
+                        }
+                        dismiss-group => {
+                            if root.clearing {
+                                // El último en irse limpia todo de una vez.
+                                if i == root.groups.length - 1 {
+                                    root.clearing = false;
+                                    root.clear-all();
+                                }
+                            } else {
+                                root.dismiss-group(i);
+                            }
+                        }
+                    }
+                }
+            }
+
+            EdgeFade {
+                y: 0;
+                top: true;
+                shown: flick.viewport-y < 0;
+                color: Theme.surface;
+            }
+            EdgeFade {
+                y: parent.height - self.height;
+                shown: list.preferred-height + flick.viewport-y > flick.height + 1px;
+                color: Theme.surface;
+            }
+            ScrollHint {
+                x: parent.width + Space.s2;
+                height: parent.height;
+                viewport-y: flick.viewport-y;
+                viewport-height: flick.viewport-height;
+            }
+
+            // Nada pendiente.
+            VerticalLayout {
+                visible: root.groups.length == 0;
+                alignment: center;
+                spacing: Space.s2;
+                opacity: root.groups.length == 0 ? 1 : 0;
+                animate opacity {
+                    delay: 120ms;
+                    duration: Motion.medium;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Icon {
+                        width: 26px;
+                        height: 26px;
+                        source: @image-url("../icons/check.svg");
+                        tint: Theme.text-lo;
+                    }
+                }
+                Text {
+                    text: root.linked ? @tr("Todo al día") : @tr("Sin conexión");
+                    font-size: Type.body;
+                    font-weight: 500;
+                    color: Theme.text-hi;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.linked ? @tr("Lo que llegue a tu celular aparece aquí.") : @tr("Las notificaciones vuelven cuando tu celular esté cerca.");
+                    font-size: Type.small;
+                    color: Theme.text-mid;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

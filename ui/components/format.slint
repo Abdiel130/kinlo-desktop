@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Cómo se dicen los números en pantalla: tiempos de canción, hace cuánto llegó algo y conteos.
+// Rust manda números; las palabras y el formato se deciden aquí, una sola vez.
+
+export global Format {
+    // 3:07 · 12:45
+    public pure function clock(ms: float) -> string {
+        Format.minutes-seconds(floor(max(ms, 0) / 1000))
+    }
+
+    // «ahora», «4 min», «2 h», «3 d».
+    public pure function ago(minutes: int) -> string {
+        minutes < 1 ? @tr("ahora") : minutes < 60 ? @tr("{} min", minutes) : minutes < 1440 ? @tr("{} h", floor(minutes / 60)) : @tr("{} d", floor(minutes / 1440))
+    }
+
+    // Conteo que no crece sin límite en una insignia: 9+.
+    public pure function badge(count: int) -> string {
+        count > 9 ? "9+" : "\{count}"
+    }
+
+    pure function minutes-seconds(total: float) -> string {
+        "\{floor(total / 60)}:\{Format.two-digits(Math.mod(total, 60))}"
+    }
+
+    pure function two-digits(value: float) -> string {
+        value < 10 ? "0\{value}" : "\{value}"
+    }
+}

@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Las palabras de cada estado de la conexión, en un solo lugar: el tablero, el selector de
+// celulares y la Isla dicen lo mismo con las mismas palabras.
+
+import { Theme } from "../theme.slint";
+import { LinkStatus, SearchHint } from "../types.slint";
+
+export global StatusText {
+    // Etiqueta corta en mayúsculas.
+    public pure function label(status: LinkStatus) -> string {
+        status == LinkStatus.connected ? @tr("CONECTADO") : status == LinkStatus.connecting ? @tr("CONECTANDO") : status == LinkStatus.waiting-nearby ? @tr("ESPERANDO QUE ESTÉ CERCA") : status == LinkStatus.scan-required ? @tr("PIDE EL CÓDIGO") : status == LinkStatus.rejected ? @tr("VÍNCULO PERDIDO") : status == LinkStatus.incompatible ? @tr("VERSIÓN DISTINTA") : status == LinkStatus.no-network ? @tr("SIN RED LOCAL") : @tr("BUSCANDO")
+    }
+
+    // Color de la etiqueta: menta si hay sesión, coral si hace falta que hagas algo.
+    public pure function tone(status: LinkStatus) -> color {
+        status == LinkStatus.connected ? Theme.mint : status == LinkStatus.rejected || status == LinkStatus.incompatible ? Theme.coral : Theme.text-lo
+    }
+
+    // Titular del tablero cuando no hay sesión.
+    public pure function headline(status: LinkStatus, name: string) -> string {
+        status == LinkStatus.connecting ? @tr("Conectando con {}", name) : status == LinkStatus.waiting-nearby ? @tr("Acerca tu celular") : status == LinkStatus.scan-required ? @tr("Escanea el código") : status == LinkStatus.rejected ? @tr("Vínculo perdido") : status == LinkStatus.incompatible ? @tr("Actualiza Kinlo") : status == LinkStatus.no-network ? @tr("Sin red local") : @tr("Buscando a {}", name)
+    }
+
+    // Qué pasa y qué puedes hacer.
+    public pure function detail(status: LinkStatus, hint: SearchHint) -> string {
+        status == LinkStatus.connected ? @tr("Conectado por tu red local. Lo que pase en tu celular llega aquí al instante.") : status == LinkStatus.connecting ? @tr("Encontré tu celular; nos estamos presentando.") : status == LinkStatus.no-network ? @tr("Esta PC no tiene red local. Conéctala al mismo Wi-Fi que tu celular.") : status == LinkStatus.waiting-nearby ? @tr("Este celular pide estar cerca por Bluetooth. Acércalo y revisa que tenga el Bluetooth encendido.") : status == LinkStatus.scan-required ? @tr("Este celular pide escanear el código en cada sesión. Muéstralo y apunta con la cámara.") : status == LinkStatus.rejected ? @tr("Tu celular ya no reconoce esta PC. Desvincúlalo en Ajustes y vuelve a vincularlo.") : status == LinkStatus.incompatible ? @tr("Tu celular tiene otra versión de Kinlo. Actualiza los dos para que se entiendan.") : hint == SearchHint.blocked ? @tr("Un firewall o antivirus de esta PC está bloqueando a Kinlo.") : hint == SearchHint.filtered ? @tr("Tu celular respondió, pero la red o un firewall bloquea la conexión. En redes de oficina pasa cuando los equipos están aislados.") : hint == SearchHint.network-not-allowed ? @tr("Tu celular no permite esta red para esta PC. Agrégala desde Kinlo en el celular.") : hint == SearchHint.not-listening ? @tr("Tu celular está en la red, pero Kinlo no está escuchando. Ábrelo o revisa que esta red esté permitida para esta PC.") : @tr("No lo encuentro en esta red. Revisa que esté en el mismo Wi-Fi y con Kinlo activo.")
+    }
+}

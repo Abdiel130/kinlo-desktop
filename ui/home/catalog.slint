@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Catálogo del lanzador: todo lo que Kinlo sabe hacer, en el orden en que se muestra. Rust lo lee
+// para buscar (`ui::launcher`) y nunca escribe estos textos.
+
+import { ActionDef, ActionId } from "../types.slint";
+
+export global ActionCatalog {
+    out property <[ActionDef]> items: [
+        // Música
+        { id: ActionId.spotify, title: @tr("Spotify"), caption: @tr("Lo que suena ahora"), keywords: @tr("música canción reproducir pausa volumen me gusta cola"), icon: @image-url("../icons/music.svg"), needs-link: true },
+        { id: ActionId.playlists, title: @tr("Playlists"), caption: @tr("Listas y moods"), keywords: @tr("música listas moods álbum artista"), icon: @image-url("../icons/playlist.svg"), needs-link: true },
+        // Compartir
+        { id: ActionId.send-files, title: @tr("Enviar archivos"), caption: @tr("De la PC al celular"), keywords: @tr("subir mandar compartir documento foto video"), icon: @image-url("../icons/send.svg"), needs-link: true },
+        { id: ActionId.received, title: @tr("Recibidos"), caption: @tr("Lo que llegó"), keywords: @tr("descargas archivos bajar transferencias"), icon: @image-url("../icons/inbox.svg"), needs-link: true },
+        { id: ActionId.clipboard, title: @tr("Portapapeles"), caption: @tr("Copia aquí, pega allá"), keywords: @tr("copiar pegar texto enlace"), icon: @image-url("../icons/clipboard.svg"), needs-link: true },
+        { id: ActionId.photos, title: @tr("Fotos"), caption: @tr("Tu cámara reciente"), keywords: @tr("galería imágenes capturas cámara"), icon: @image-url("../icons/image.svg"), needs-link: true },
+        { id: ActionId.open-link, title: @tr("Mandar enlace"), caption: @tr("Ábrelo allá"), keywords: @tr("url web navegador link continuar abrir texto"), icon: @image-url("../icons/link.svg"), needs-link: true },
+        // Comunicación
+        { id: ActionId.messages, title: @tr("Mensajes"), caption: @tr("Lee y responde"), keywords: @tr("sms whatsapp chat responder conversación"), icon: @image-url("../icons/message.svg"), needs-link: true },
+        { id: ActionId.calls, title: @tr("Llamadas"), caption: @tr("Contesta desde aquí"), keywords: @tr("teléfono llamar marcar contestar"), icon: @image-url("../icons/call.svg"), needs-link: true },
+        { id: ActionId.notifications, title: @tr("Notificaciones"), caption: @tr("Historial y filtros"), keywords: @tr("avisos filtros apps silenciar"), icon: @image-url("../icons/bell.svg"), needs-link: true },
+        // Celular y PC
+        { id: ActionId.find-phone, title: @tr("Buscar celular"), caption: @tr("Hazlo sonar"), keywords: @tr("perdido sonar timbre localizar encontrar"), icon: @image-url("../icons/radar.svg"), needs-link: true },
+        { id: ActionId.remote, title: @tr("Control remoto"), caption: @tr("Mouse y presentador"), keywords: @tr("mouse teclado presentación diapositivas puntero"), icon: @image-url("../icons/pointer.svg"), needs-link: true },
+        { id: ActionId.pc-commands, title: @tr("Comandos"), caption: @tr("Bloquea o suspende"), keywords: @tr("pc computadora bloquear apagar suspender volumen silenciar"), icon: @image-url("../icons/terminal.svg"), needs-link: true },
+        { id: ActionId.automations, title: @tr("Al llegar o irte"), caption: @tr("Según estés cerca"), keywords: @tr("automatizaciones presencia bloquear rutinas"), icon: @image-url("../icons/bolt.svg"), needs-link: false },
+        { id: ActionId.settings, title: @tr("Ajustes"), caption: @tr("De este celular"), keywords: @tr("configuración desvincular red bluetooth buscar"), icon: @image-url("../icons/sliders.svg"), needs-link: false },
+    ];
+}

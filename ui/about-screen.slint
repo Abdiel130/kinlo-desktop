@@ -10,7 +10,7 @@ import { AboutSlint } from "std-widgets.slint";
 import { Theme, Type, Space, Radius, Motion } from "theme.slint";
 import { AboutFacts, LicenseItem } from "types.slint";
 import { LinkRings } from "components/link-rings.slint";
-import { Rise, Label, Lip, Icon } from "components/decor.slint";
+import { Rise, Label, Lip, Icon, ScrollHint } from "components/decor.slint";
 import { Pill, Segment } from "components/controls.slint";
 
 // Botón de la esquina: abre «Acerca de» y, ya dentro, lo cierra. En reposo es un círculo con el
@@ -151,26 +151,6 @@ component Credit {
             font-size: 10px;
             overflow: elide;
         }
-    }
-}
-
-// Indicador de desplazamiento: una línea fina que solo se ve si hay más contenido.
-component ScrollHint {
-    in property <length> viewport-y;
-    in property <length> viewport-height;
-
-    private property <float> share: root.viewport-height > 0 ? min(1, root.height / root.viewport-height) : 1;
-    private property <length> travel: root.height - root.height * root.share;
-    private property <float> progress: root.viewport-height > root.height ? clamp(-root.viewport-y / (root.viewport-height - root.height), 0, 1) : 0;
-
-    width: 3px;
-    visible: root.share < 1;
-
-    Rectangle {
-        y: root.travel * root.progress;
-        height: root.height * root.share;
-        border-radius: self.width / 2;
-        background: Theme.text-lo.with-alpha(0.5);
     }
 }
 

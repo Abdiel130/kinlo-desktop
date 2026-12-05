@@ -85,6 +85,7 @@ genéricos. Si en una pantalla no hay nada conectado, casi no hay menta.
 |---|---|---|
 | `display` | 44 / 600 / −1.2 | 34 / 600 / −0.9 |
 | `accent` | 60 (serif) | 46 (serif) |
+| `headline` | 34 / 600 / −0.8 | — |
 | `title` | 17 / 500 | 17 / 500 |
 | `body` | 15 / 400 | 15 / 400 |
 | `label` (mono) | 11 / 500 / +1.2, mayúsculas | 11 / 500 / +0.11 em, mayúsculas |
@@ -95,7 +96,8 @@ archivo.
 ## 4. Espacio y forma
 
 - Escala de espacio: 4, 8, 12, 16, 20, 24, 32, 40, 56, 72.
-- Radios: 10 (chips), 20 (mosaicos), 28 (tarjetas), 999 (Isla y píldoras).
+- Radios: 10 (chips), 13 (fichas de ícono), 18 (tarjetas dentro de tarjetas),
+  20 (mosaicos), 28 (tarjetas), 999 (Isla y píldoras).
 - Iconos de trazo de 1.6 px, con extremos redondeados, en `ui/icons/`
   (escritorio) y `res/drawable/ic_*.xml` (Android). Nada de emoji.
 
@@ -132,7 +134,7 @@ archivo.
 | Esperando | Compacta: punto que late + «Esperando a tu celular» | QR con ondas que laten detrás; se renueva cada 60 s con un contador en anillo |
 | Vinculando | Extendida: celular + «Vinculando» con anillos respirando | El QR se apaga a tinta y los anillos se acercan desde los lados |
 | Vinculado | Extendida: anillos entrelazados + «Vinculado» | Los anillos se entrelazan con un destello menta |
-| Dentro | Expansión → compacta con «Cerca» | Tablero (por ahora, un marcador) |
+| Dentro | Expansión → compacta con «Cerca» | Tablero (sección 10) |
 
 En Android la pantalla es el visor de la cámara con la misma Isla arriba.
 Mientras busca, una rejilla de puntos late con ondas desde el centro y los tres
@@ -168,3 +170,55 @@ vincular termina expandiéndola.
   celular y en la PC, sin importar el fondo de pantalla.
 - **Escritorio** sigue el modo claro u oscuro del sistema; si el sistema no lo
   indica, usa el oscuro.
+
+## 10. Tablero
+
+Es la pantalla donde se pasa el día: nada compite por la atención y casi todo
+está a un clic o a una tecla.
+
+| Zona | Qué hay |
+|---|---|
+| Arriba a la izquierda | El celular al mando: ícono con su punto de presencia, nombre y flecha. Abre un menú con todos los vinculados, el atajo a sus ajustes y «vincular otro». |
+| Arriba al centro | La Isla (ver abajo). |
+| Izquierda | Una tarjeta con el celular de un vistazo (batería en grande, su Wi-Fi y cuatro accesos rápidos en píldoras) y debajo sus notificaciones agrupadas por app. |
+| Centro | Encabezado, barra de búsqueda y la cuadrícula de acciones. |
+| Abajo | El reproductor flotante, solo si algo suena. |
+
+- **Lanzador.** La barra de búsqueda tiene el foco siempre: basta con escribir.
+  Los mosaicos que coinciden se deslizan con resorte a su nuevo lugar y los
+  demás se encogen donde estaban; ENTER abre el primero y las flechas eligen
+  otro. Un mosaico muestra ícono y título; su descripción sube al pasar el
+  mouse y la ficha del ícono se invierte (papel sobre tinta).
+- **Acciones.** Cada una abre su pantalla creciendo desde su mosaico (la
+  misma idea que la expansión de la Isla, a escala de tarjeta) y vuelve a él
+  con ESC. La forma manda: el contenido entra cuando ya se asentó.
+- **Encendido es invertir.** Un acceso rápido encendido o la acción principal
+  (reproducir) se pintan papel sobre tinta. La menta sigue reservada para la
+  presencia.
+- **Notificaciones.** Cerrado, un grupo muestra la más reciente y las demás
+  asoman apiladas detrás; un clic lo abre. Descartar encoge y desliza antes de
+  quitar, y «limpiar» se lleva las tarjetas escalonadas, así la lista nunca
+  salta.
+- **Reproductor.** Se tiñe con el color de la portada (degradado desde la
+  izquierda y el corazón). El tiempo avanza solo entre un aviso del celular y
+  el siguiente; la barra se engrosa al acercarse y se arrastra.
+- **Sin sesión.** El encabezado cambia a los anillos buscándose con lo que pasa
+  y el botón que lo arregla; lo que necesita al celular se atenúa.
+
+**La Isla en el tablero** narra lo que pasa de paso y vuelve sola a su estado:
+
+| Momento | Isla |
+|---|---|
+| Cerca | Compacta: punto que late, nombre y «CERCA» |
+| Algo suena | Se estira para dejar entrar barras de música del color de la portada |
+| Llega una notificación | Extendida: ícono de la app en su color, app y texto |
+| Llega un archivo | Extendida: nombre y un anillo que se llena; al terminar, «RECIBIDO» |
+| Algo copiado en el celular | Extendida: lo copiado |
+| Buscando el celular | Extendida: «Sonando en…» mientras suena |
+
+Un clic en la Isla lleva a donde se atiende lo que cuenta (los mensajes, los
+recibidos, el portapapeles).
+
+Por ahora el contenido del tablero es de muestra (`src/ui/demo.rs`), salvo los
+celulares, su estado y su batería, que son reales.
+

@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Forma que crece desde un origen (un mosaico, la Isla) hasta ocupar su propio lugar, y al cerrar
+// vuelve a él. Es la misma idea que la expansión de la Isla, a escala de una tarjeta: la forma
+// manda y el contenido entra cuando ya se asentó.
+
+import { Theme, Radius, Motion } from "../theme.slint";
+import { Lip } from "decor.slint";
+
+export component Morph {
+    // Origen, en las coordenadas del padre de Morph (las mismas que su x e y).
+    in property <length> from-x;
+    in property <length> from-y;
+    in property <length> from-width;
+    in property <length> from-height;
+    in property <length> from-radius: Radius.tile;
+    in property <length> radius: Radius.card;
+    in property <brush> fill: Theme.surface;
+    in property <bool> open;
+
+    // Ya creció: el contenido puede entrar.
+    out property <bool> settled;
+    // Hay algo en pantalla (creciendo, abierto o volviendo).
+    out property <bool> busy: root.stage != 0;
+
+    // 0 en reposo · 1 armada en el origen · 2 abierta · 3 volviendo al origen.
+    private property <int> stage: 0;
+    private property <duration> grow: 520ms;
+    private property <duration> shrink: 380ms;
+
+    changed open => {
+        root.settled = false;
+        if root.open {
+            root.stage = 1;
+        } else if root.stage != 0 {
+            root.stage = 3;
+        }
+    }
+
+    // Un cuadro en el origen, sin animar, para crecer siempre desde él.
+    Timer {
+        interval: 16ms;
+        running: root.stage == 1;
+        triggered => {
+            root.stage = 2;
+        }
+    }
+
+    Timer {
+        interval: root.grow * 0.62;
+        running: root.stage == 2 && !root.settled;
+        triggered => {
+            root.settled = true;
+        }
+    }
+
+    Timer {
+        interval: root.shrink;
+        running: root.stage == 3;
+        triggered => {
+            root.stage = 0;
+        }
+    }
+
+    shape := Rectangle {
+        // En reposo: en el origen y transparente.
+        x: root.from-x - root.x;
+        y: root.from-y - root.y;
+        width: root.from-width;
+        height: root.from-height;
+        border-radius: root.from-radius;
+        opacity: 0;
+        background: root.fill;
+        border-width: 1px;
+        border-color: Theme.hairline;
+        drop-shadow-blur: 40px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: Theme.shadow.with-alpha(Theme.shadow.alpha / 255 * 0.6);
+        clip: true;
+
+        Lip {
+            y: 0;
+            radius: shape.border-radius;
+        }
+
+        // El contenido se queda quieto respecto a Morph mientras la forma se mueve: la forma lo
+        // va descubriendo como una ventana.
+        content := Rectangle {
+            x: -shape.x;
+            y: -shape.y;
+            width: root.width;
+            height: root.height;
+            opacity: root.settled ? 1 : 0;
+            animate opacity {
+                duration: root.settled ? Motion.short : 90ms;
+                easing: ease-out;
+            }
+            @children
+        }
+    }
+
+    states [
+        armed when root.stage == 1: {
+            shape.opacity: 1;
+        }
+        open when root.stage == 2: {
+            shape.x: 0;
+            shape.y: 0;
+            shape.width: root.width;
+            shape.height: root.height;
+            shape.border-radius: root.radius;
+            shape.opacity: 1;
+            in {
+                animate shape.x, shape.y, shape.width, shape.height, shape.border-radius {
+                    duration: root.grow;
+                    easing: cubic-bezier(0.3, 1.12, 0.4, 1);
+                }
+            }
+        }
+        closing when root.stage == 3: {
+            shape.opacity: 1;
+            in {
+                animate shape.x, shape.y, shape.width, shape.height, shape.border-radius {
+                    duration: root.shrink;
+                    easing: cubic-bezier(0.5, 0, 0.2, 1);
+                }
+            }
+            out {
+                animate shape.opacity { duration: 160ms; }
+            }
+        }
+    ]
+}

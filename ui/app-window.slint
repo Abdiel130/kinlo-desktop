@@ -11,23 +11,25 @@ import "fonts/GeistMono-Medium.ttf";
 import "fonts/InstrumentSerif-Italic.ttf";
 
 import { Theme, Type, Space, Motion } from "theme.slint";
-import { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem } from "types.slint";
+import { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, NowPlaying, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity } from "types.slint";
 import { Island, IslandMode } from "components/island.slint";
 import { PairingScreen } from "pairing-screen.slint";
-import { HomeScreen } from "home-screen.slint";
+import { HomeScreen } from "home/home-screen.slint";
+import { ActionCatalog } from "home/catalog.slint";
+import { StatusText } from "home/status-text.slint";
 import { SplashScreen } from "splash-screen.slint";
 import { AboutScreen, AboutButton } from "about-screen.slint";
 
-export { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, Theme }
+export { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, Theme, NowPlaying, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ActionCatalog }
 
 export component AppWindow inherits Window {
     title: @tr("Kinlo");
     default-font-family: Type.sans;
     background: Theme.bg;
-    preferred-width: 960px;
-    preferred-height: 620px;
-    min-width: 860px;
-    min-height: 580px;
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    min-width: 980px;
+    min-height: 640px;
 
     in property <PairingPhase> phase: PairingPhase.waiting;
     in property <DeviceInfo> this-pc;
@@ -53,6 +55,31 @@ export component AppWindow inherits Window {
     callback unlink(int);
     callback set-sweep(int, bool);
     callback set-presence(int, PresenceMode);
+
+    // Tablero: lo que suena, las notificaciones, el celular de un vistazo y el lanzador.
+    in property <NowPlaying> now-playing;
+    in property <[NotificationGroup]> notifications;
+    in property <int> notification-total;
+    in property <DeviceGlance> glance;
+    in property <[ActionTile]> action-tiles;
+    in property <[ActionId]> action-order;
+    callback media-toggle();
+    callback media-next();
+    callback media-previous();
+    callback media-like();
+    callback media-seek(float);
+    callback dismiss-notification(int, int);
+    callback dismiss-group(int);
+    callback clear-notifications();
+    callback cycle-ringer();
+    callback toggle-dnd();
+    callback ring-phone();
+    callback toggle-clipboard();
+    callback search-actions(string);
+
+    // Lo que la Isla cuenta de paso mientras el tablero está a la vista.
+    in property <IslandActivity> activity;
+    in property <bool> activity-shown;
 
     // «Acerca de»: Rust llena los datos al abrirlo y responde a la búsqueda de licencias.
     in property <AboutFacts> about-facts;
@@ -172,12 +199,57 @@ export component AppWindow inherits Window {
         }
     }
 
-    HomeScreen {
+    home := HomeScreen {
         width: parent.width;
         height: parent.height;
         shown: root.started && root.inside && root.phones.length > 0 && !root.about;
         phones: root.phones;
         active: root.active;
+        now-playing: root.now-playing;
+        notifications: root.notifications;
+        notification-total: root.notification-total;
+        glance: root.glance;
+        action-tiles: root.action-tiles;
+        action-order: root.action-order;
+        media-toggle => {
+            root.media-toggle();
+        }
+        media-next => {
+            root.media-next();
+        }
+        media-previous => {
+            root.media-previous();
+        }
+        media-like => {
+            root.media-like();
+        }
+        media-seek(f) => {
+            root.media-seek(f);
+        }
+        dismiss-notification(group, item) => {
+            root.dismiss-notification(group, item);
+        }
+        dismiss-group(group) => {
+            root.dismiss-group(group);
+        }
+        clear-notifications => {
+            root.clear-notifications();
+        }
+        cycle-ringer => {
+            root.cycle-ringer();
+        }
+        toggle-dnd => {
+            root.toggle-dnd();
+        }
+        ring-phone => {
+            root.ring-phone();
+        }
+        toggle-clipboard => {
+            root.toggle-clipboard();
+        }
+        search-actions(text) => {
+            root.search-actions(text);
+        }
         select(i) => {
             root.select-phone(i);
         }
@@ -284,10 +356,25 @@ export component AppWindow inherits Window {
     island := Island {
         x: (root.width - self.width) / 2;
         y: Space.s4;
-        mode: root.inside ? (root.current.status == LinkStatus.connected ? IslandMode.present : IslandMode.waiting) : root.phase == PairingPhase.linking ? IslandMode.linking : root.phase == PairingPhase.linked ? IslandMode.linked : IslandMode.waiting;
+        mode: root.inside ? (root.current.status == LinkStatus.connected ? (root.activity-shown && !root.about ? IslandMode.activity : IslandMode.present) : IslandMode.waiting) : root.phase == PairingPhase.linking ? IslandMode.linking : root.phase == PairingPhase.linked ? IslandMode.linked : IslandMode.waiting;
+        activity: root.activity;
+        music: root.inside && !root.about && root.current.status == LinkStatus.connected && root.now-playing.active && root.now-playing.playing;
+        music-tint: root.now-playing.tint;
+        // Cada actividad lleva a la acción que la atiende.
+        clicked => {
+            if root.activity.kind == ActivityKind.notification {
+                home.open(ActionId.messages);
+            } else if root.activity.kind == ActivityKind.transfer {
+                home.open(ActionId.received);
+            } else if root.activity.kind == ActivityKind.clipboard {
+                home.open(ActionId.clipboard);
+            } else if root.activity.kind == ActivityKind.ringing {
+                home.open(ActionId.find-phone);
+            }
+        }
         device-name: root.inside ? root.current.name : root.phone.name;
         // La Isla narra lo que pasa con el celular activo.
-        waiting-text: root.link-failed ? @tr("Kinlo no pudo iniciar la red") : !root.inside ? @tr("Esperando a tu celular") : root.current.status == LinkStatus.no-network ? @tr("Sin red local") : root.current.status == LinkStatus.connecting ? @tr("Conectando con {}", root.current.name) : root.current.status == LinkStatus.waiting-nearby ? @tr("Acerca tu celular") : root.current.status == LinkStatus.scan-required ? @tr("Escanea el código") : root.current.status == LinkStatus.rejected ? @tr("Vínculo perdido") : root.current.status == LinkStatus.incompatible ? @tr("Actualiza Kinlo") : @tr("Buscando a {}", root.current.name);
+        waiting-text: root.link-failed ? @tr("Kinlo no pudo iniciar la red") : !root.inside ? @tr("Esperando a tu celular") : StatusText.headline(root.current.status, root.current.name);
         // Aparece justo debajo de la tinta del arranque, que se recoge en su lugar.
         opacity: splash.landed ? 1 : 0;
     }

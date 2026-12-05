@@ -104,3 +104,122 @@ export struct LicenseItem {
     authors: string,
     url: string,
 }
+
+// ── Tablero ────────────────────────────────────────────────────────────────────────────────
+// Todo lo que sigue lo llena Rust. Mientras el protocolo no lo transporta, `ui::demo` pone
+// contenido de muestra con la misma forma que tendrá el real.
+
+// Lo que suena en el celular.
+export struct NowPlaying {
+    // Hay algo cargado; si no, el reproductor no se muestra.
+    active: bool,
+    title: string,
+    artist: string,
+    // Portada; vacía mientras no llega, y entonces se pinta un degradado con `tint` y `tint-2`.
+    art: image,
+    // Color de la portada: tiñe el reproductor, el corazón y las barras de la Isla.
+    tint: color,
+    tint-2: color,
+    duration-ms: int,
+    // Posición en el momento en que Rust mandó este valor; la UI avanza sola mientras suena.
+    position-ms: int,
+    playing: bool,
+    liked: bool,
+}
+
+// Una notificación del celular.
+export struct NotificationItem {
+    id: int,
+    title: string,
+    text: string,
+    // Minutos desde que llegó; la UI decide cómo decirlo.
+    minutes-ago: int,
+}
+
+// Las notificaciones de una app, agrupadas como en Android. La más reciente va primero.
+export struct NotificationGroup {
+    app: string,
+    // Ícono de la app; vacío mientras no llega, y entonces se pinta su inicial sobre `tint`.
+    icon: image,
+    tint: color,
+    items: [NotificationItem],
+}
+
+export enum RingerMode {
+    sound,
+    vibrate,
+    silent,
+}
+
+// Lo que se ve del celular de un vistazo, además de su batería.
+export struct DeviceGlance {
+    // Nombre de la red Wi-Fi del celular.
+    network: string,
+    // Barras de señal, de 0 a 4.
+    signal: int,
+    ringer: RingerMode,
+    do-not-disturb: bool,
+    // El portapapeles se comparte solo entre el celular y la PC.
+    clipboard-sync: bool,
+    // El celular está sonando para que lo encuentres.
+    ringing: bool,
+}
+
+// Todo lo que el tablero sabe hacer. Cada acción tiene su pantalla propia.
+export enum ActionId {
+    spotify,
+    playlists,
+    send-files,
+    received,
+    clipboard,
+    photos,
+    open-link,
+    messages,
+    calls,
+    notifications,
+    find-phone,
+    remote,
+    pc-commands,
+    automations,
+    settings,
+}
+
+// Una acción del lanzador tal como la define `ActionCatalog`.
+export struct ActionDef {
+    id: ActionId,
+    title: string,
+    caption: string,
+    // Palabras extra con las que también se encuentra al buscar.
+    keywords: string,
+    icon: image,
+    // Necesita al celular conectado para funcionar.
+    needs-link: bool,
+}
+
+// Una acción en el lanzador: su definición, su lugar y lo que tiene pendiente.
+export struct ActionTile {
+    def: ActionDef,
+    // Lugar en la cuadrícula según la búsqueda; -1 si no coincide.
+    slot: int,
+    // Cosas nuevas (mensajes, archivos recibidos); 0 si no hay.
+    badge: int,
+}
+
+// Lo que la Isla cuenta de paso, sobre el estado de siempre.
+export enum ActivityKind {
+    notification,
+    // Un archivo que llega del celular; `progress` de 0 a 1.
+    transfer,
+    clipboard,
+    ringing,
+    charging,
+}
+
+export struct IslandActivity {
+    kind: ActivityKind,
+    // Quién o qué: el remitente, el nombre del archivo.
+    title: string,
+    detail: string,
+    tint: color,
+    progress: float,
+}

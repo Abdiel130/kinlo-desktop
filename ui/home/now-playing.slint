@@ -1,0 +1,389 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Reproductor flotante: lo que suena en el celular, siempre a la mano abajo del tablero. Se tiñe
+// con el color de la portada, el tiempo avanza solo entre un aviso del celular y el siguiente, y
+// la barra se arrastra para moverse en la canción.
+
+import { Theme, Type, Space, Motion } from "../theme.slint";
+import { NowPlaying } from "../types.slint";
+import { Label, Icon, Lip } from "../components/decor.slint";
+import { IconButton } from "../components/controls.slint";
+import { Equalizer } from "../components/equalizer.slint";
+import { Format } from "../components/format.slint";
+
+// Portada; mientras no llega, un degradado con los colores de la canción.
+component Artwork {
+    in property <NowPlaying> track;
+    width: 64px;
+    height: 64px;
+
+    Rectangle {
+        border-radius: 15px;
+        clip: true;
+        background: @linear-gradient(135deg, root.track.tint 0%, root.track.tint-2 100%);
+        animate background { duration: Motion.medium; }
+
+        Icon {
+            visible: root.track.art.width == 0;
+            width: 26px;
+            height: 26px;
+            source: @image-url("../icons/music.svg");
+            tint: #ffffff8c;
+        }
+
+        Image {
+            visible: root.track.art.width > 0;
+            source: root.track.art;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+        }
+
+        // Barras de música en la esquina mientras suena.
+        Rectangle {
+            x: 6px;
+            y: parent.height - self.height - 6px;
+            width: 22px;
+            height: 18px;
+            border-radius: 6px;
+            background: #0000004d;
+            opacity: root.track.playing ? 1 : 0;
+            animate opacity { duration: Motion.short; }
+            Equalizer {
+                height: 10px;
+                bar: 2px;
+                gap: 2px;
+                playing: root.track.playing;
+                color: #ffffff;
+            }
+        }
+    }
+}
+
+// Barra de avance: se engrosa al pasar el mouse y se arrastra para moverse en la canción.
+component Scrubber {
+    in property <float> progress;
+    in property <color> tint;
+    // Fracción mientras se arrastra; -1 si no.
+    out property <float> preview: touch.pressed ? clamp(touch.mouse-x / root.width, 0, 1) : -1;
+    callback seek(float);
+
+    height: 14px;
+
+    private property <bool> hot: touch.has-hover || touch.pressed;
+    private property <float> shown-progress: root.preview >= 0 ? root.preview : root.progress;
+
+    track := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: root.hot ? 6px : 4px;
+        border-radius: self.height / 2;
+        background: Theme.text-lo.with-alpha(0.3);
+        animate height {
+            duration: Motion.short;
+            easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+        }
+
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown-progress;
+            border-radius: parent.border-radius;
+            background: root.hot ? root.tint : Theme.text-hi;
+            animate background { duration: Motion.short; }
+        }
+    }
+
+    // La perilla aparece al acercarse.
+    Rectangle {
+        x: root.width * root.shown-progress - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.hot ? 14px : 0;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.text-hi;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000040;
+        animate width {
+            duration: Motion.short;
+            easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                root.seek(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+    }
+}
+
+// El corazón: al darle «me gusta» rebota y se llena con el color de la canción.
+component Heart {
+    in property <bool> liked;
+    in property <color> tint;
+    callback clicked();
+
+    width: 40px;
+    height: 40px;
+
+    private property <bool> pop;
+    // Anillo que sale al marcar: avance de 0 a 1 contado desde el clic.
+    private property <bool> bursting;
+    private property <duration> burst-start;
+    private property <float> burst: root.bursting ? clamp((animation-tick() - root.burst-start) / 560ms, 0, 1) : 1;
+    changed liked => {
+        root.pop = true;
+        if root.liked {
+            root.burst-start = animation-tick();
+            root.bursting = true;
+        }
+    }
+    Timer {
+        interval: 150ms;
+        running: root.pop;
+        triggered => {
+            root.pop = false;
+        }
+    }
+    Timer {
+        interval: 560ms;
+        running: root.bursting;
+        triggered => {
+            root.bursting = false;
+        }
+    }
+
+    Rectangle {
+        private property <float> eased: 1 - Math.pow(1 - root.burst, 3);
+        width: 20px + 26px * self.eased;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1.5px;
+        border-color: root.tint.with-alpha(root.bursting ? 0.7 * (1 - root.burst) : 0);
+    }
+
+    Rectangle {
+        border-radius: self.width / 2;
+        background: touch.has-hover ? Theme.surface-raised : transparent;
+        animate background { duration: Motion.micro; }
+    }
+
+    Icon {
+        width: root.pop ? 26px : 20px;
+        height: self.width;
+        source: root.liked ? @image-url("../icons/heart-fill.svg") : @image-url("../icons/heart.svg");
+        tint: root.liked ? root.tint : touch.has-hover ? Theme.text-hi : Theme.text-mid;
+        animate width {
+            duration: root.pop ? 110ms : Motion.medium;
+            easing: cubic-bezier(0.34, 1.56, 0.5, 1);
+        }
+        animate tint { duration: Motion.short; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component NowPlayingBar {
+    in property <NowPlaying> track;
+    in property <bool> shown;
+    callback toggle();
+    callback next();
+    callback previous();
+    callback like();
+    callback seek(float);
+
+    // Instante en que llegó la posición: desde ahí, el tiempo corre solo mientras suena.
+    private property <duration> anchor;
+    init => {
+        root.anchor = animation-tick();
+    }
+    changed track => {
+        root.anchor = animation-tick();
+    }
+    private property <float> elapsed: clamp(root.track.position-ms + (root.track.playing ? (animation-tick() - root.anchor) / 1ms : 0), 0, root.track.duration-ms);
+    private property <float> progress: root.track.duration-ms > 0 ? root.elapsed / root.track.duration-ms : 0;
+
+    // Al cambiar de canción, el título entra de nuevo deslizándose.
+    private property <string> title: root.track.title;
+    private property <bool> swap;
+    changed title => {
+        root.swap = true;
+    }
+    Timer {
+        interval: 16ms;
+        running: root.swap;
+        triggered => {
+            root.swap = false;
+        }
+    }
+
+    height: 92px;
+
+    body := Rectangle {
+        y: root.shown ? 0 : 28px;
+        opacity: root.shown ? 1 : 0;
+        animate y {
+            duration: root.shown ? Motion.morph : Motion.short;
+            easing: root.shown ? cubic-bezier(0.34, 1.2, 0.5, 1) : ease-in;
+        }
+        animate opacity { duration: root.shown ? Motion.medium : Motion.short; }
+
+        shell := Rectangle {
+            border-radius: 26px;
+            background: Theme.surface-raised;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            drop-shadow-blur: 44px;
+            drop-shadow-offset-y: 16px;
+            drop-shadow-color: Theme.dark ? root.track.tint.with-alpha(0.16) : Theme.shadow;
+            clip: true;
+            animate drop-shadow-color { duration: Motion.medium; }
+
+            // El color de la portada se derrama desde la izquierda.
+            Rectangle {
+                background: @linear-gradient(90deg, root.track.tint.with-alpha(Theme.dark ? 0.16 : 0.12) 0%, root.track.tint.with-alpha(0) 55%);
+                animate background { duration: Motion.medium; }
+            }
+
+            Lip {
+                y: 0;
+                radius: 26px;
+            }
+
+            HorizontalLayout {
+                padding: Space.s3 + 2px;
+                padding-right: Space.s4;
+                spacing: Space.s4;
+
+                VerticalLayout {
+                    alignment: center;
+                    Artwork {
+                        track: root.track;
+                    }
+                }
+
+                // Título, artista y avance.
+                meta := VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+
+                    Rectangle {
+                        height: titles.preferred-height;
+                        titles := VerticalLayout {
+                            width: parent.width;
+                            x: root.swap ? 10px : 0;
+                            opacity: root.swap ? 0 : 1;
+                            animate x {
+                                duration: root.swap ? 0 : Motion.medium + 80ms;
+                                easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                            }
+                            animate opacity { duration: root.swap ? 0 : Motion.medium; }
+                            spacing: 1px;
+                            Text {
+                                text: root.track.title;
+                                font-size: Type.body + 1px;
+                                font-weight: 600;
+                                color: Theme.text-hi;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.track.artist;
+                                font-size: Type.small;
+                                color: Theme.text-mid;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Space.s3;
+                        padding-top: 4px;
+                        Label {
+                            text: Format.clock(scrubber.preview >= 0 ? scrubber.preview * root.track.duration-ms : root.elapsed);
+                            font-size: 10px;
+                            min-width: 30px;
+                            color: scrubber.preview >= 0 ? Theme.text-hi : Theme.text-lo;
+                        }
+                        scrubber := Scrubber {
+                            horizontal-stretch: 1;
+                            progress: root.progress;
+                            tint: root.track.tint;
+                            seek(f) => {
+                                root.seek(f);
+                            }
+                        }
+                        Label {
+                            text: Format.clock(root.track.duration-ms);
+                            font-size: 10px;
+                            min-width: 30px;
+                            horizontal-alignment: right;
+                        }
+                    }
+                }
+
+                // Controles.
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: Space.s1;
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: @image-url("../icons/previous.svg");
+                            size: 40px;
+                            icon-size: 18px;
+                            tint: Theme.text-hi;
+                            clicked => {
+                                root.previous();
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: root.track.playing ? @image-url("../icons/pause.svg") : @image-url("../icons/play.svg");
+                            solid: true;
+                            size: 50px;
+                            icon-size: 22px;
+                            clicked => {
+                                root.toggle();
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: @image-url("../icons/next.svg");
+                            size: 40px;
+                            icon-size: 18px;
+                            tint: Theme.text-hi;
+                            clicked => {
+                                root.next();
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: Space.s1;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Heart {
+                            liked: root.track.liked;
+                            tint: root.track.tint;
+                            clicked => {
+                                root.like();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

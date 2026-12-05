@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// El celular de un vistazo: batería en grande, su red y cuatro accesos rápidos al estilo de los
+// ajustes rápidos de Android. Cada acceso es un clic, sin abrir nada.
+
+import { Theme, Type, Space, Motion } from "../theme.slint";
+import { PhoneItem, DeviceGlance, RingerMode } from "../types.slint";
+import { Label, Icon } from "../components/decor.slint";
+
+// Pila dibujada: el relleno es el porcentaje; el rayo aparece al cargar.
+component BatteryGlyph {
+    in property <int> percent;
+    in property <bool> charging;
+
+    private property <color> level-color: root.charging ? Theme.mint : root.percent <= 15 ? Theme.coral : Theme.text-hi;
+
+    width: 34px;
+    height: 17px;
+
+    body := Rectangle {
+        width: parent.width - 3px;
+        border-radius: 5px;
+        border-width: 1.5px;
+        border-color: Theme.text-lo;
+
+        Rectangle {
+            x: 3px;
+            y: 3px;
+            height: parent.height - 6px;
+            width: (parent.width - 6px) * clamp(root.percent, 0, 100) / 100;
+            border-radius: 2.5px;
+            background: root.level-color;
+            animate width {
+                duration: Motion.medium;
+                easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+            }
+            animate background { duration: Motion.medium; }
+        }
+    }
+
+    // Polo de la pila.
+    Rectangle {
+        x: body.width + 1px;
+        y: (parent.height - self.height) / 2;
+        width: 2px;
+        height: 6px;
+        border-radius: 1px;
+        background: Theme.text-lo;
+    }
+}
+
+// Barras de señal Wi-Fi.
+component SignalBars {
+    in property <int> level;
+    width: 4 * 3px + 3 * 2px;
+    height: 12px;
+    for i in 4: Rectangle {
+        x: i * 5px;
+        width: 3px;
+        height: 4px + i * 2.6px;
+        y: parent.height - self.height;
+        border-radius: 1.5px;
+        background: i < root.level ? Theme.text-hi : Theme.hairline;
+        animate background { duration: Motion.medium; }
+    }
+}
+
+// Acceso rápido: píldora con ícono y nombre, como los ajustes rápidos de Android. Encendido se
+// invierte (papel sobre tinta): así se distingue de lejos sin gastar la menta.
+component QuickToggle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    // Algo que está pasando ahora (el celular sonando): un halo late alrededor.
+    in property <bool> live;
+    callback clicked();
+
+    private property <bool> hot: touch.has-hover && root.enabled;
+    private property <length> inset: touch.pressed && root.enabled ? 2px : 0;
+    animate inset {
+        duration: Motion.micro;
+        easing: ease-out;
+    }
+    private property <float> wave: root.live ? Math.mod(animation-tick() / 1ms, 1100) / 1100 : 0;
+
+    height: 48px;
+    opacity: root.enabled ? 1 : 0.4;
+    animate opacity { duration: Motion.medium; }
+
+    // Halo que se abre mientras el celular suena.
+    Rectangle {
+        visible: root.live;
+        x: -6px * root.wave;
+        y: -6px * root.wave;
+        width: root.width + 12px * root.wave;
+        height: root.height + 12px * root.wave;
+        border-radius: self.height / 2;
+        border-width: 1.5px;
+        border-color: Theme.text-hi.with-alpha(0.45 * (1 - root.wave));
+    }
+
+    pill := Rectangle {
+        x: root.inset;
+        y: root.inset;
+        width: root.width - root.inset * 2;
+        height: root.height - root.inset * 2;
+        border-radius: self.height / 2;
+        background: root.on ? Theme.text-hi : root.hot ? Theme.surface-raised.mix(Theme.text-lo, 0.86) : Theme.surface-raised;
+        border-width: root.on ? 0 : 1px;
+        border-color: Theme.hairline;
+        animate background { duration: Motion.short; }
+
+        HorizontalLayout {
+            padding-left: Space.s3 + 2px;
+            padding-right: Space.s3;
+            spacing: Space.s2;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    width: 18px;
+                    height: 18px;
+                    source: root.icon;
+                    tint: root.on ? Theme.bg : Theme.text-hi;
+                    animate tint { duration: Motion.short; }
+                }
+            }
+            Text {
+                text: root.text;
+                font-size: Type.small - 1px;
+                font-weight: 500;
+                color: root.on ? Theme.bg : Theme.text-hi;
+                vertical-alignment: center;
+                overflow: elide;
+                animate color { duration: Motion.short; }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component DeviceGlancePanel {
+    in property <PhoneItem> phone;
+    in property <DeviceGlance> glance;
+    // Hay sesión: los accesos rápidos funcionan.
+    in property <bool> linked;
+
+    callback cycle-ringer();
+    callback toggle-dnd();
+    callback ring();
+    callback toggle-clipboard();
+
+    private property <bool> known: root.phone.battery >= 0;
+
+    VerticalLayout {
+        spacing: Space.s5;
+
+        // ── Batería y red ─────────────────────────────────────────────────────────────────
+        HorizontalLayout {
+            spacing: Space.s4;
+
+            VerticalLayout {
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Label {
+                    text: @tr("BATERÍA");
+                }
+                HorizontalLayout {
+                    spacing: 2px;
+                    alignment: start;
+                    Text {
+                        text: root.known ? "\{root.phone.battery}" : "—";
+                        font-size: 40px;
+                        font-weight: 600;
+                        letter-spacing: -1.4px;
+                        color: Theme.text-hi;
+                        vertical-alignment: bottom;
+                    }
+                    Text {
+                        visible: root.known;
+                        text: "%";
+                        font-size: 20px;
+                        font-weight: 500;
+                        color: Theme.text-mid;
+                        vertical-alignment: bottom;
+                    }
+                    VerticalLayout {
+                        alignment: end;
+                        padding-left: Space.s3;
+                        padding-bottom: 9px;
+                        BatteryGlyph {
+                            percent: root.phone.battery;
+                            charging: root.phone.charging;
+                        }
+                    }
+                }
+                Text {
+                    text: !root.known ? @tr("Sin dato todavía") : root.phone.charging ? @tr("Cargando") : root.phone.battery <= 15 ? @tr("Batería baja") : @tr("Con batería");
+                    font-size: Type.small;
+                    color: root.phone.charging ? Theme.mint : Theme.text-mid;
+                }
+            }
+
+            VerticalLayout {
+                alignment: start;
+                spacing: Space.s2;
+                padding-top: 2px;
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: Space.s2;
+                    Label {
+                        text: @tr("WI-FI");
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        SignalBars {
+                            level: root.linked ? root.glance.signal : 0;
+                        }
+                    }
+                }
+                Text {
+                    text: root.linked ? root.glance.network : "—";
+                    font-size: Type.small;
+                    font-weight: 500;
+                    color: Theme.text-hi;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                    max-width: 120px;
+                }
+            }
+        }
+
+        // ── Accesos rápidos ───────────────────────────────────────────────────────────────
+        GridLayout {
+            spacing: Space.s2;
+            Row {
+                QuickToggle {
+                    enabled: root.linked;
+                    icon: root.glance.ringer == RingerMode.sound ? @image-url("../icons/bell.svg") : root.glance.ringer == RingerMode.vibrate ? @image-url("../icons/vibrate.svg") : @image-url("../icons/bell-off.svg");
+                    text: root.glance.ringer == RingerMode.sound ? @tr("Sonido") : root.glance.ringer == RingerMode.vibrate ? @tr("Vibrar") : @tr("Silencio");
+                    on: root.glance.ringer != RingerMode.sound;
+                    clicked => {
+                        root.cycle-ringer();
+                    }
+                }
+                QuickToggle {
+                    enabled: root.linked;
+                    icon: @image-url("../icons/moon.svg");
+                    text: @tr("No molestar");
+                    on: root.glance.do-not-disturb;
+                    clicked => {
+                        root.toggle-dnd();
+                    }
+                }
+            }
+            Row {
+                QuickToggle {
+                    enabled: root.linked;
+                    icon: @image-url("../icons/radar.svg");
+                    text: root.glance.ringing ? @tr("Sonando") : @tr("Buscar");
+                    on: root.glance.ringing;
+                    live: root.glance.ringing;
+                    clicked => {
+                        root.ring();
+                    }
+                }
+                QuickToggle {
+                    enabled: root.linked;
+                    icon: @image-url("../icons/clipboard.svg");
+                    text: @tr("Portapapeles");
+                    on: root.glance.clipboard-sync;
+                    clicked => {
+                        root.toggle-clipboard();
+                    }
+                }
+            }
+        }
+    }
+}

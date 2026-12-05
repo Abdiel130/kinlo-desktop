@@ -1,0 +1,344 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// La pantalla de una acción, que crece desde su mosaico. Todas comparten el encabezado (volver,
+// ícono, título); el contenido es propio de cada una. Por ahora solo «Ajustes» tiene el suyo: las
+// demás muestran el mismo marcador hasta que se diseñen en su propia etapa.
+
+import { Theme, Type, Space, Radius } from "../theme.slint";
+import { ActionDef, ActionId, PhoneItem, PresenceMode } from "../types.slint";
+import { Rise, Label, Icon, Card } from "../components/decor.slint";
+import { Pill, Switch, Segment, IconButton, Keycap } from "../components/controls.slint";
+
+component PageHeader {
+    in property <ActionDef> def;
+    in property <bool> shown;
+    callback back();
+
+    HorizontalLayout {
+        spacing: Space.s4;
+
+        Rise {
+            shown: root.shown;
+            index: 0;
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: @image-url("../icons/back.svg");
+                    size: 40px;
+                    tint: Theme.text-hi;
+                    clicked => {
+                        root.back();
+                    }
+                }
+            }
+        }
+
+        Rise {
+            shown: root.shown;
+            index: 1;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: Space.s4;
+                Rectangle {
+                    width: 52px;
+                    height: 52px;
+                    border-radius: Radius.glyph + 2px;
+                    background: Theme.text-hi;
+                    Icon {
+                        width: 24px;
+                        height: 24px;
+                        source: root.def.icon;
+                        tint: Theme.bg;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: root.def.title;
+                        font-size: Type.headline - 6px;
+                        font-weight: 600;
+                        letter-spacing: Type.headline-tracking;
+                        color: Theme.text-hi;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.def.caption;
+                        font-size: Type.body;
+                        color: Theme.text-mid;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        Rise {
+            shown: root.shown;
+            index: 2;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: Space.s2;
+                    Label {
+                        text: @tr("VOLVER");
+                        font-size: 10px;
+                    }
+                    Keycap {
+                        text: @tr("ESC");
+                    }
+                }
+            }
+        }
+    }
+}
+
+// El marcador: un hueco punteado que anuncia que la pantalla viene en camino.
+component ComingSoon {
+    in property <ActionDef> def;
+    in property <bool> shown;
+
+    Rise {
+        shown: root.shown;
+        index: 3;
+        Rectangle {
+            border-radius: Radius.tile;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            background: Theme.bg.with-alpha(0.4);
+
+            VerticalLayout {
+                alignment: center;
+                spacing: Space.s2;
+                padding: Space.s7;
+                Label {
+                    text: @tr("PRÓXIMAMENTE");
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: @tr("Esta pantalla se diseña en su propia etapa.");
+                    font-size: Type.body;
+                    color: Theme.text-mid;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// Dato del celular en mono.
+component Fact {
+    in property <string> title;
+    in property <string> value;
+    in property <bool> lit;
+
+    VerticalLayout {
+        spacing: Space.s1;
+        Label {
+            text: root.title;
+        }
+        Text {
+            text: root.value;
+            font-size: Type.body;
+            font-weight: 500;
+            color: root.lit ? Theme.mint : Theme.text-hi;
+        }
+    }
+}
+
+// Fila de ajuste: título, explicación y su control a la derecha.
+component SettingRow {
+    in property <string> title;
+    in property <string> detail;
+
+    HorizontalLayout {
+        spacing: Space.s5;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.title;
+                font-size: Type.body;
+                font-weight: 500;
+                color: Theme.text-hi;
+            }
+            Text {
+                text: root.detail;
+                font-size: Type.small;
+                color: Theme.text-mid;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+}
+
+// Ajustes de un celular (nunca globales): cómo se conecta y cómo sabe la PC que está cerca.
+component PhoneSettings {
+    in property <PhoneItem> phone;
+    in property <bool> shown;
+    callback set-sweep(bool);
+    callback set-presence(PresenceMode);
+    callback unlink();
+    callback pair-another();
+
+    VerticalLayout {
+        spacing: Space.s5;
+        alignment: start;
+
+        Rise {
+            shown: root.shown;
+            index: 3;
+            HorizontalLayout {
+                spacing: Space.s8;
+                alignment: start;
+                Fact {
+                    title: @tr("BATERÍA");
+                    value: root.phone.battery < 0 ? "—" : root.phone.charging ? @tr("{}% · cargando", root.phone.battery) : @tr("{}%", root.phone.battery);
+                    lit: root.phone.charging && root.phone.battery >= 0;
+                }
+                Fact {
+                    title: @tr("PRESENCIA");
+                    value: root.phone.presence == PresenceMode.wifi ? @tr("Solo Wi-Fi") : root.phone.presence == PresenceMode.wifi-ble ? @tr("Wi-Fi + Bluetooth") : root.phone.ble ? @tr("Automática · Bluetooth") : @tr("Automática · Wi-Fi");
+                }
+                Fact {
+                    title: @tr("RECONEXIÓN");
+                    value: root.phone.auto-reconnect ? @tr("Automática") : @tr("Con código");
+                }
+            }
+        }
+
+        Rise {
+            shown: root.shown;
+            index: 4;
+            Card {
+                radius: Radius.tile;
+                background: Theme.bg.with-alpha(0.5);
+                VerticalLayout {
+                    padding: Space.s5;
+                    spacing: Space.s5;
+
+                    SettingRow {
+                        title: @tr("Buscar en toda la red");
+                        detail: @tr("Si no aparece en su última dirección, prueba cada equipo de tu red. Es el último recurso.");
+                        Switch {
+                            checked: root.phone.sweep;
+                            toggled(on) => {
+                                root.set-sweep(on);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.hairline;
+                    }
+
+                    SettingRow {
+                        title: @tr("Cómo saber que está cerca");
+                        detail: @tr("Con Bluetooth, la sesión se cierra en cuanto el celular se aleja aunque siga en la red.");
+                        HorizontalLayout {
+                            spacing: 2px;
+                            Segment {
+                                text: @tr("AUTO");
+                                selected: root.phone.presence == PresenceMode.auto;
+                                clicked => {
+                                    root.set-presence(PresenceMode.auto);
+                                }
+                            }
+                            Segment {
+                                text: @tr("WI-FI");
+                                selected: root.phone.presence == PresenceMode.wifi;
+                                clicked => {
+                                    root.set-presence(PresenceMode.wifi);
+                                }
+                            }
+                            Segment {
+                                text: @tr("+ BLUETOOTH");
+                                selected: root.phone.presence == PresenceMode.wifi-ble;
+                                clicked => {
+                                    root.set-presence(PresenceMode.wifi-ble);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rise {
+            shown: root.shown;
+            index: 5;
+            HorizontalLayout {
+                spacing: Space.s2;
+                alignment: start;
+                Pill {
+                    text: @tr("VINCULAR OTRO CELULAR");
+                    clicked => {
+                        root.pair-another();
+                    }
+                }
+                Pill {
+                    text: @tr("DESVINCULAR {}", root.phone.name.to-uppercase());
+                    clicked => {
+                        root.unlink();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ActionPage {
+    in property <ActionDef> def;
+    in property <PhoneItem> phone;
+    // El contenido puede entrar: la forma ya creció.
+    in property <bool> shown;
+    callback back();
+    callback set-sweep(bool);
+    callback set-presence(PresenceMode);
+    callback unlink();
+    callback pair-another();
+
+    VerticalLayout {
+        padding: Space.s7;
+        spacing: Space.s7;
+
+        PageHeader {
+            def: root.def;
+            shown: root.shown;
+            back => {
+                root.back();
+            }
+        }
+
+        if root.def.id == ActionId.settings: PhoneSettings {
+            vertical-stretch: 1;
+            phone: root.phone;
+            shown: root.shown;
+            set-sweep(on) => {
+                root.set-sweep(on);
+            }
+            set-presence(mode) => {
+                root.set-presence(mode);
+            }
+            unlink => {
+                root.unlink();
+            }
+            pair-another => {
+                root.pair-another();
+            }
+        }
+
+        if root.def.id != ActionId.settings: ComingSoon {
+            vertical-stretch: 1;
+            def: root.def;
+            shown: root.shown;
+        }
+    }
+}

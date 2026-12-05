@@ -7,6 +7,9 @@
 import { Theme, Type, Space, Motion } from "../theme.slint";
 import { HeartbeatDot, Pulse } from "pulse.slint";
 import { LinkRings } from "link-rings.slint";
+import { Equalizer } from "equalizer.slint";
+import { CountdownRing } from "decor.slint";
+import { IslandActivity, ActivityKind } from "../types.slint";
 
 export enum IslandMode {
     // Una línea: el punto que late y el estado.
@@ -17,6 +20,8 @@ export enum IslandMode {
     linked,
     // Ya dentro: el celular está cerca.
     present,
+    // Algo que pasa de paso (una notificación, un archivo que llega); luego vuelve a `present`.
+    activity,
 }
 
 // Capa de contenido: aparece tarde y sube 4 px; desaparece rápido y sin esperar.
@@ -75,9 +80,10 @@ component IslandLabel inherits Text {
     vertical-alignment: center;
 }
 
-// Avatar redondo con el ícono del celular.
+// Avatar redondo con un ícono; por omisión, el del celular.
 component DeviceBadge {
     in property <color> tint: Theme.mint-signal;
+    in property <image> icon: @image-url("../icons/phone.svg");
     width: 34px;
     height: 34px;
 
@@ -91,7 +97,7 @@ component DeviceBadge {
     Image {
         width: 17px;
         height: 17px;
-        source: @image-url("../icons/phone.svg");
+        source: root.icon;
         colorize: root.tint;
     }
 }
@@ -101,12 +107,24 @@ export component Island {
     // Nombre del celular que se vincula o que está cerca.
     in property <string> device-name;
     in property <string> waiting-text;
+    // Lo que cuenta en modo `activity`.
+    in property <IslandActivity> activity;
+    // Algo suena en el celular: barras de música junto a «CERCA», del color de la portada.
+    in property <bool> music;
+    in property <color> music-tint: Theme.on-island-hi;
+    // Clic en una actividad: lleva a donde se atiende.
+    callback clicked();
 
     private property <length> pad: Space.s3;
     private property <length> compact-height: 40px;
     private property <length> tall-height: 58px;
-    private property <length> target-width: (mode == IslandMode.waiting ? waiting-row.preferred-width : mode == IslandMode.linking ? linking-row.preferred-width : mode == IslandMode.linked ? linked-row.preferred-width : present-row.preferred-width) + 2 * pad + 6px;
+    private property <length> target-width: (mode == IslandMode.waiting ? waiting-row.preferred-width : mode == IslandMode.linking ? linking-row.preferred-width : mode == IslandMode.linked ? linked-row.preferred-width : mode == IslandMode.activity ? activity-row.preferred-width : present-row.preferred-width) + 2 * pad + 6px;
     private property <length> target-height: (mode == IslandMode.waiting || mode == IslandMode.present) ? compact-height : tall-height;
+
+    // Ícono y etiqueta de cada actividad; Rust solo dice qué pasó y con qué.
+    private property <image> activity-icon: activity.kind == ActivityKind.notification ? @image-url("../icons/bell.svg") : activity.kind == ActivityKind.transfer ? @image-url("../icons/inbox.svg") : activity.kind == ActivityKind.clipboard ? @image-url("../icons/clipboard.svg") : activity.kind == ActivityKind.ringing ? @image-url("../icons/radar.svg") : @image-url("../icons/bolt.svg");
+    private property <string> activity-label: activity.kind == ActivityKind.notification ? activity.detail.to-uppercase() : activity.kind == ActivityKind.transfer ? (activity.progress >= 1 ? @tr("RECIBIDO") : @tr("RECIBIENDO")) : activity.kind == ActivityKind.clipboard ? @tr("COPIADO DESDE TU CELULAR") : activity.kind == ActivityKind.ringing ? @tr("BUSCAR CELULAR") : @tr("BATERÍA");
+    private property <string> activity-title: activity.kind == ActivityKind.ringing ? @tr("Sonando en {}", root.device-name) : activity.kind == ActivityKind.charging ? @tr("Cargando · {}%", round(activity.progress * 100)) : activity.title;
 
     width: target-width;
     height: target-height;
@@ -246,6 +264,79 @@ export component Island {
                     text: @tr("CERCA");
                     color: Theme.mint-signal;
                 }
+                // Las barras entran abriendo espacio: la Isla se estira con resorte para ellas.
+                Rectangle {
+                    width: root.music ? Space.s3 + eq.width : 0;
+                    clip: true;
+                    animate width {
+                        duration: Motion.morph;
+                        easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+                    }
+                    eq := Equalizer {
+                        x: Space.s3;
+                        playing: root.music;
+                        color: root.music-tint;
+                    }
+                }
+            }
+        }
+
+        Layer {
+            shown: root.mode == IslandMode.activity;
+            activity-row := HorizontalLayout {
+                padding-left: root.pad - 1px;
+                padding-right: root.pad + 4px;
+                spacing: Space.s3;
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    DeviceBadge {
+                        icon: root.activity-icon;
+                        tint: root.activity.tint;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    IslandLabel {
+                        text: root.activity-label;
+                        max-width: 280px;
+                        overflow: elide;
+                    }
+                    IslandTitle {
+                        text: root.activity-title;
+                        max-width: 300px;
+                    }
+                }
+                // Un archivo que llega: anillo de avance que se llena.
+                if root.activity.kind == ActivityKind.transfer: VerticalLayout {
+                    alignment: center;
+                    padding-left: Space.s1;
+                    Rectangle {
+                        width: 22px;
+                        height: 22px;
+                        CountdownRing {
+                            width: parent.width;
+                            height: parent.height;
+                            progress: root.activity.progress;
+                            color: root.activity.tint;
+                            track: #ffffff1f;
+                            stroke: 2.2px;
+                            animate progress {
+                                duration: Motion.medium;
+                                easing: ease-out;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        TouchArea {
+            enabled: root.mode == IslandMode.activity;
+            mouse-cursor: self.enabled ? pointer : default;
+            clicked => {
+                root.clicked();
             }
         }
     }

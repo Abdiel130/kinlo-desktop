@@ -20,6 +20,8 @@ export global Theme {
     out property <color> text-lo: dark ? #5C606B : #9A9CA4;
     out property <color> mint: dark ? #7CF5C4 : #0E9A6E;
     out property <color> coral: dark ? #FF7A66 : #D9442E;
+    // Sombra de lo que flota sobre el tablero (el reproductor, los menús).
+    out property <color> shadow: dark ? #00000073 : #1213182e;
 
     // Iguales en ambos modos: la Isla es «hardware» y el papel es el color de la PC.
     out property <color> island: #050608;
@@ -39,6 +41,8 @@ export global Type {
     out property <length> display: 44px;
     out property <length> display-tracking: -1.2px;
     out property <length> accent: 62px;
+    out property <length> headline: 34px;
+    out property <length> headline-tracking: -0.8px;
     out property <length> title: 17px;
     out property <length> body: 15px;
     out property <length> small: 13px;
@@ -61,6 +65,10 @@ export global Space {
 
 export global Radius {
     out property <length> chip: 10px;
+    // Iconos dentro de mosaicos y tarjetas.
+    out property <length> glyph: 13px;
+    // Tarjetas dentro de tarjetas (notificaciones, menús).
+    out property <length> inner: 18px;
     out property <length> tile: 20px;
     out property <length> card: 28px;
 }

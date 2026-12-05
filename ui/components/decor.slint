@@ -137,3 +137,53 @@ export component Icon inherits Image {
     height: 16px;
     colorize: tint;
 }
+
+// Indicador de desplazamiento: una línea fina que solo se ve si hay más contenido.
+export component ScrollHint {
+    in property <length> viewport-y;
+    in property <length> viewport-height;
+
+    private property <float> share: root.viewport-height > 0 ? min(1, root.height / root.viewport-height) : 1;
+    private property <length> travel: root.height - root.height * root.share;
+    private property <float> progress: root.viewport-height > root.height ? clamp(-root.viewport-y / (root.viewport-height - root.height), 0, 1) : 0;
+
+    width: 3px;
+    visible: root.share < 1;
+
+    Rectangle {
+        y: root.travel * root.progress;
+        height: root.height * root.share;
+        border-radius: self.width / 2;
+        background: Theme.text-lo.with-alpha(0.5);
+    }
+}
+
+// Tarjeta de la identidad: superficie, hairline y el brillo superior.
+export component Card inherits Rectangle {
+    in property <length> radius: Radius.card;
+    border-radius: root.radius;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.hairline;
+
+    Lip {
+        y: 0;
+        radius: root.radius;
+    }
+
+    @children
+}
+
+// Degradado que funde el borde de una lista con su fondo: avisa que hay más sin otra línea.
+export component EdgeFade {
+    in property <color> color: Theme.surface;
+    // Arriba (true) o abajo (false).
+    in property <bool> top;
+    in property <bool> shown: true;
+    height: 28px;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Motion.short; }
+    Rectangle {
+        background: @linear-gradient(root.top ? 180deg : 0deg, root.color 0%, root.color.transparentize(1) 100%);
+    }
+}

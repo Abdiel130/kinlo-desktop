@@ -1,0 +1,464 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// El tablero: donde se pasa el día con Kinlo. Arriba a la izquierda, el celular al mando; a la
+// izquierda, el celular de un vistazo y sus notificaciones; al centro, el lanzador de acciones;
+// abajo, lo que suena. Una acción abierta crece desde su mosaico y vuelve a él con ESC.
+
+import { Theme, Type, Space, Motion } from "../theme.slint";
+import { PhoneItem, LinkStatus, PresenceMode, NowPlaying, NotificationGroup, DeviceGlance, ActionTile, ActionDef, ActionId } from "../types.slint";
+import { Rise, Card, EdgeFade } from "../components/decor.slint";
+import { Morph } from "../components/morph.slint";
+import { PhoneSwitcher, PhoneMenu } from "phone-switcher.slint";
+import { DeviceGlancePanel } from "device-glance.slint";
+import { NotificationStack } from "notification-stack.slint";
+import { Hero } from "hero.slint";
+import { ActionGrid, CommandBar, TileRect } from "launcher.slint";
+import { NowPlayingBar } from "now-playing.slint";
+import { ActionPage } from "action-page.slint";
+
+export component HomeScreen {
+    in property <bool> shown;
+    in property <[PhoneItem]> phones;
+    in property <int> active;
+    in property <NowPlaying> now-playing;
+    in property <[NotificationGroup]> notifications;
+    in property <int> notification-total;
+    in property <DeviceGlance> glance;
+    in property <[ActionTile]> action-tiles;
+    // Las acciones que coinciden con la búsqueda, en el orden de la cuadrícula.
+    in property <[ActionId]> action-order;
+
+    callback select(int);
+    callback retry(int);
+    // El celular pide escanear el código: volver a mostrarlo.
+    callback show-code();
+    callback pair-another();
+    callback unlink(int);
+    callback set-sweep(int, bool);
+    callback set-presence(int, PresenceMode);
+
+    callback media-toggle();
+    callback media-next();
+    callback media-previous();
+    callback media-like();
+    callback media-seek(float);
+
+    callback dismiss-notification(int, int);
+    callback dismiss-group(int);
+    callback clear-notifications();
+
+    callback cycle-ringer();
+    callback toggle-dnd();
+    callback ring-phone();
+    callback toggle-clipboard();
+
+    callback search-actions(string);
+
+    // Abre una acción como si se hubiera elegido su mosaico (desde la Isla, por ejemplo).
+    public function open(id: ActionId) {
+        root.close-menu();
+        if bar.query != "" {
+            bar.clear();
+        }
+        root.requested = id;
+        root.request-seq += 1;
+    }
+
+    private property <PhoneItem> phone: root.phones[root.active];
+    private property <bool> linked: root.phone.status == LinkStatus.connected;
+
+    // ── Geometría ──────────────────────────────────────────────────────────────────────────
+    private property <length> margin: Space.s6;
+    // Debajo de la franja de la Isla.
+    private property <length> top: 76px;
+    private property <length> rail-width: clamp(312px, root.width * 0.27, 352px);
+    private property <length> main-x: root.margin + root.rail-width + Space.s7;
+    private property <length> main-width: root.width - root.main-x - root.margin;
+    private property <length> content-width: min(root.main-width, 900px);
+    private property <length> content-x: root.main-x + (root.main-width - root.content-width) / 2;
+    private property <bool> playing-shown: root.shown && root.linked && root.now-playing.active;
+    private property <length> player-room: root.playing-shown ? player.height + Space.s4 * 2 : root.margin;
+
+    // ── Estado ─────────────────────────────────────────────────────────────────────────────
+    private property <bool> menu-open;
+    private property <int> selected: -1;
+    private property <ActionId> requested;
+    private property <int> request-seq;
+    private property <bool> page-open;
+    private property <ActionDef> page-def;
+    private property <TileRect> page-from;
+
+    changed shown => {
+        if root.shown {
+            bar.focus-input();
+        } else {
+            root.menu-open = false;
+        }
+    }
+
+    function close-menu() {
+        root.menu-open = false;
+    }
+
+    function close-page() {
+        root.page-open = false;
+        bar.focus-input();
+    }
+
+    function launch(def: ActionDef, rect: TileRect) {
+        root.selected = -1;
+        root.page-def = def;
+        if root.page-open {
+            // Ya hay una pantalla abierta: solo cambia lo que muestra.
+            return;
+        }
+        root.page-from = {
+            x: flick.x + rect.x,
+            y: flick.y + flick.viewport-y + rect.y,
+            width: rect.width,
+            height: rect.height,
+        };
+        root.page-open = true;
+        page-keys.focus();
+    }
+
+    function step(dx: int, dy: int) {
+        if root.action-order.length == 0 {
+            return;
+        }
+        if root.selected < 0 {
+            root.selected = 0;
+            return;
+        }
+        root.selected = clamp(root.selected + dx + dy * grid.columns, 0, root.action-order.length - 1);
+    }
+
+    function submit() {
+        if root.selected >= 0 && root.selected < root.action-order.length {
+            root.requested = root.action-order[root.selected];
+            root.request-seq += 1;
+        } else if bar.query != "" && root.action-order.length > 0 {
+            root.requested = root.action-order[0];
+            root.request-seq += 1;
+        }
+    }
+
+    function escape() {
+        if root.menu-open {
+            root.close-menu();
+        } else if root.page-open {
+            root.close-page();
+        } else if bar.query != "" {
+            bar.clear();
+        } else {
+            root.selected = -1;
+        }
+    }
+
+    // Recibe las teclas mientras hay una pantalla de acción abierta.
+    page-keys := FocusScope {
+        width: 0;
+        height: 0;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.escape();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // ── Izquierda: el celular de un vistazo y sus notificaciones ───────────────────────────
+    Rise {
+        x: root.margin;
+        y: root.top;
+        width: root.rail-width;
+        shown: root.shown;
+        index: 1;
+
+        Card {
+            height: root.height - root.top - root.margin;
+
+            VerticalLayout {
+                padding: Space.s5;
+                padding-top: Space.s6;
+                spacing: Space.s6;
+
+                DeviceGlancePanel {
+                    vertical-stretch: 0;
+                    phone: root.phone;
+                    glance: root.glance;
+                    linked: root.linked;
+                    cycle-ringer => {
+                        root.cycle-ringer();
+                    }
+                    toggle-dnd => {
+                        root.toggle-dnd();
+                    }
+                    ring => {
+                        root.ring-phone();
+                    }
+                    toggle-clipboard => {
+                        root.toggle-clipboard();
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    vertical-stretch: 0;
+                    background: Theme.hairline;
+                }
+
+                NotificationStack {
+                    vertical-stretch: 1;
+                    groups: root.notifications;
+                    total: root.notification-total;
+                    linked: root.linked;
+                    opacity: root.linked ? 1 : 0.5;
+                    animate opacity { duration: Motion.medium; }
+                    dismiss-item(group, item) => {
+                        root.dismiss-notification(group, item);
+                    }
+                    dismiss-group(group) => {
+                        root.dismiss-group(group);
+                    }
+                    clear-all => {
+                        root.clear-notifications();
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Centro: encabezado, búsqueda y acciones ──────────────────────────────────────────
+    // Se apartan mientras una acción ocupa su lugar.
+    main := Rectangle {
+        opacity: root.page-open ? 0 : 1;
+        animate opacity {
+            delay: root.page-open ? 0 : 180ms;
+            duration: root.page-open ? Motion.short : Motion.medium;
+            easing: ease-out;
+        }
+
+        hero-rise := Rise {
+            x: root.content-x;
+            y: root.top + Space.s2;
+            width: root.content-width;
+            shown: root.shown;
+            index: 2;
+            hero := Hero {
+                phone: root.phone;
+                retry => {
+                    root.retry(root.active);
+                }
+                show-code => {
+                    root.show-code();
+                }
+            }
+        }
+
+        bar-rise := Rise {
+            x: root.content-x;
+            y: hero-rise.y + hero.height + Space.s7;
+            width: root.content-width;
+            shown: root.shown;
+            index: 3;
+            bar := CommandBar {
+                edited(text) => {
+                    root.selected = text == "" ? -1 : 0;
+                    root.search-actions(text);
+                }
+                submit => {
+                    root.submit();
+                }
+                step(dx, dy) => {
+                    root.step(dx, dy);
+                }
+                escape => {
+                    root.escape();
+                }
+            }
+        }
+
+        flick := Flickable {
+            x: root.content-x - Space.s2;
+            y: bar-rise.y + bar.height + Space.s6;
+            width: root.content-width + Space.s2 * 2;
+            height: root.height - self.y;
+            viewport-height: grid-rise.preferred-height + root.player-room + Space.s4;
+
+            grid-rise := Rise {
+                x: Space.s2;
+                y: Space.s1;
+                width: root.content-width;
+                shown: root.shown;
+                index: 4;
+                grid := ActionGrid {
+                    tiles: root.action-tiles;
+                    count: root.action-order.length;
+                    linked: root.linked;
+                    selected: root.selected;
+                    lifted: page.busy;
+                    lifted-id: root.page-def.id;
+                    requested: root.requested;
+                    request-seq: root.request-seq;
+                    launch(def, rect) => {
+                        root.launch(def, { x: rect.x + Space.s2, y: rect.y + Space.s1, width: rect.width, height: rect.height });
+                    }
+                }
+            }
+        }
+
+        // Lo que pasa por debajo del reproductor se funde con el fondo.
+        Rectangle {
+            x: flick.x;
+            width: flick.width;
+            height: root.player-room;
+            y: root.height - self.height;
+            opacity: root.playing-shown ? 1 : 0;
+            animate opacity { duration: Motion.medium; }
+            background: @linear-gradient(0deg, Theme.bg 0%, Theme.bg 45%, Theme.bg.transparentize(1) 100%);
+        }
+
+        // Si la cuadrícula se movió, la parte de arriba se funde con el fondo.
+        EdgeFade {
+            x: flick.x;
+            y: flick.y;
+            width: flick.width;
+            top: true;
+            color: Theme.bg;
+            shown: flick.viewport-y < 0;
+        }
+
+        // Nada coincide con lo que se escribió.
+        Rise {
+            x: root.content-x;
+            y: flick.y + Space.s6;
+            width: root.content-width;
+            shown: root.shown && root.action-order.length == 0;
+            VerticalLayout {
+                alignment: start;
+                spacing: Space.s1;
+                Text {
+                    text: @tr("Nada con «{}»", bar.query);
+                    font-size: Type.title;
+                    font-weight: 500;
+                    color: Theme.text-hi;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: @tr("Prueba con otra palabra, como «enviar», «música» o «bloquear».");
+                    font-size: Type.body;
+                    color: Theme.text-mid;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+
+    // ── La pantalla de la acción, creciendo desde su mosaico ─────────────────────────────
+    page := Morph {
+        x: root.content-x;
+        y: root.top;
+        width: root.content-width;
+        height: root.height - root.top - root.player-room;
+        from-x: root.page-from.x;
+        from-y: root.page-from.y;
+        from-width: root.page-from.width;
+        from-height: root.page-from.height;
+        open: root.page-open && root.shown;
+
+        ActionPage {
+            width: page.width;
+            height: page.height;
+            def: root.page-def;
+            phone: root.phone;
+            shown: page.settled;
+            back => {
+                root.close-page();
+            }
+            set-sweep(on) => {
+                root.set-sweep(root.active, on);
+            }
+            set-presence(mode) => {
+                root.set-presence(root.active, mode);
+            }
+            unlink => {
+                root.close-page();
+                root.unlink(root.active);
+            }
+            pair-another => {
+                root.close-page();
+                root.pair-another();
+            }
+        }
+    }
+
+    // ── Abajo: lo que suena ─────────────────────────────────────────────────────────────
+    player := NowPlayingBar {
+        width: min(root.main-width - Space.s4, 720px);
+        x: root.main-x + (root.main-width - self.width) / 2;
+        y: root.height - self.height - Space.s4;
+        shown: root.playing-shown;
+        track: root.now-playing;
+        toggle => {
+            root.media-toggle();
+        }
+        next => {
+            root.media-next();
+        }
+        previous => {
+            root.media-previous();
+        }
+        like => {
+            root.media-like();
+        }
+        seek(f) => {
+            root.media-seek(f);
+        }
+    }
+
+    // ── Arriba a la izquierda: el celular al mando ─────────────────────────────────────────
+    // Un clic fuera del menú lo cierra.
+    if root.menu-open: TouchArea {
+        clicked => {
+            root.close-menu();
+        }
+    }
+
+    Rise {
+        x: root.margin - 5px;
+        y: Space.s4;
+        shown: root.shown;
+        index: 0;
+        PhoneSwitcher {
+            phone: root.phone;
+            open: root.menu-open;
+            clicked => {
+                root.menu-open = !root.menu-open;
+            }
+        }
+    }
+
+    PhoneMenu {
+        x: root.margin - 5px;
+        y: Space.s4 + 40px + Space.s2;
+        phones: root.phones;
+        active: root.active;
+        open: root.menu-open;
+        visible: root.shown;
+        select(i) => {
+            root.close-menu();
+            root.select(i);
+        }
+        settings => {
+            root.open(ActionId.settings);
+        }
+        pair-another => {
+            root.close-menu();
+            root.pair-another();
+        }
+    }
+}

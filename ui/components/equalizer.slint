@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Barras de música: se mueven mientras algo suena y se aplanan con suavidad al pausar. No van con
+// el Latido: la música tiene su propio ritmo y no es presencia.
+
+import { Theme } from "../theme.slint";
+
+export component Equalizer {
+    in property <bool> playing;
+    in property <color> color: Theme.text-hi;
+    in property <length> bar: 2.6px;
+    in property <length> gap: 2.4px;
+
+    // Fuerza de las barras: sube y baja animada, así pausar no corta el movimiento en seco.
+    private property <float> energy: root.playing ? 1 : 0;
+    animate energy {
+        duration: 420ms;
+        easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+    }
+    // El reloj solo corre mientras hay energía: en pausa no se redibuja nada.
+    private property <float> t: root.energy > 0 ? animation-tick() / 1ms : 0;
+
+    width: root.bar * 3 + root.gap * 2;
+    height: 14px;
+
+    for i in 3: Rectangle {
+        // Cada barra con su velocidad y su fase, para que no parezcan una sola.
+        private property <float> wave: Math.abs(Math.sin((root.t * (0.0071 + 0.0023 * i) + i * 1.9) * 1rad)) * 0.6 + Math.abs(Math.sin((root.t * (0.0043 + 0.0017 * (2 - i)) + i) * 1rad)) * 0.4;
+        x: i * (root.bar + root.gap);
+        width: root.bar;
+        height: root.bar + (root.height - root.bar) * (0.18 + 0.82 * self.wave) * root.energy;
+        y: (root.height - self.height) / 2;
+        border-radius: root.bar / 2;
+        background: root.color;
+    }
+}

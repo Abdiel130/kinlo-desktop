@@ -5,7 +5,7 @@
 // hairline en reposo y relleno suave al pasar: nada de botones sólidos genéricos.
 
 import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
-import { Label } from "decor.slint";
+import { Label, Icon } from "decor.slint";
 
 // Píldora de acción con texto en mono. `accent` la tiñe de menta (lo que reconecta).
 export component Pill {
@@ -97,6 +97,108 @@ export component Segment {
     label := Label {
         text: root.text;
         color: root.selected ? Theme.text-hi : Theme.text-lo;
+        animate color { duration: Motion.micro; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Botón redondo de ícono. `solid` lo rellena de papel sobre tinta (la acción principal, como
+// reproducir); si no, es fantasma y solo se nota al pasar el mouse.
+export component IconButton {
+    in property <image> icon;
+    in property <length> size: 36px;
+    in property <length> icon-size: 18px;
+    in property <bool> solid;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.text-mid;
+    callback clicked();
+
+    out property <bool> hovered: touch.has-hover && root.enabled;
+
+    width: root.size;
+    height: root.size;
+    opacity: root.enabled ? 1 : 0.35;
+    animate opacity { duration: Motion.short; }
+
+    // Al presionar, el círculo se encoge un poco desde el centro.
+    private property <length> inset: touch.pressed && root.enabled ? 2px : 0;
+    animate inset {
+        duration: Motion.micro;
+        easing: ease-out;
+    }
+
+    Rectangle {
+        x: root.inset;
+        y: root.inset;
+        width: root.width - root.inset * 2;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.solid ? (root.hovered ? Theme.text-hi.mix(Theme.text-mid, 0.88) : Theme.text-hi) : root.hovered ? Theme.surface-raised : transparent;
+        animate background { duration: Motion.micro; }
+    }
+
+    Icon {
+        width: root.icon-size;
+        height: root.icon-size;
+        source: root.icon;
+        tint: root.solid ? Theme.bg : root.hovered ? Theme.text-hi : root.tint;
+        animate tint { duration: Motion.micro; }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Tecla dibujada, para enseñar atajos (ENTER, ESC).
+export component Keycap {
+    in property <string> text;
+    min-width: label.preferred-width + Space.s2 * 2;
+    height: 22px;
+
+    Rectangle {
+        border-radius: 7px;
+        background: Theme.surface-raised;
+        border-width: 1px;
+        border-color: Theme.hairline;
+    }
+
+    // La sombra corta de abajo hace que parezca una tecla.
+    Rectangle {
+        y: parent.height - 2px;
+        x: 3px;
+        width: parent.width - 6px;
+        height: 1px;
+        background: Theme.hairline;
+    }
+
+    label := Label {
+        text: root.text;
+        font-size: 10px;
+        color: Theme.text-mid;
+    }
+}
+
+// Acción de texto en mono, sin caja: para lo secundario dentro de una tarjeta.
+export component TextButton {
+    in property <string> text;
+    callback clicked();
+    min-width: label.preferred-width;
+    height: 24px;
+
+    label := Label {
+        text: root.text;
+        color: touch.has-hover ? Theme.text-hi : Theme.text-lo;
         animate color { duration: Motion.micro; }
     }
 

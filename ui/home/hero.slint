@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Encabezado del centro. Con el celular cerca invita a hacer algo; sin él, explica qué pasa con
+// los anillos buscándose y deja a un clic lo que lo arregla. Los dos estados ocupan el mismo
+// lugar y se cruzan, mientras el alto se ajusta con suavidad.
+
+import { Theme, Type, Space, Motion } from "../theme.slint";
+import { PhoneItem, LinkStatus } from "../types.slint";
+import { LinkRings } from "../components/link-rings.slint";
+import { Pulse } from "../components/pulse.slint";
+import { Label } from "../components/decor.slint";
+import { Pill } from "../components/controls.slint";
+import { StatusText } from "status-text.slint";
+
+// Un estado del encabezado: aparece subiendo 6 px y se va sin moverse.
+component Variant {
+    in property <bool> shown;
+    opacity: root.shown ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity {
+        delay: root.shown ? 120ms : 0;
+        duration: root.shown ? Motion.medium : 120ms;
+        easing: ease-out;
+    }
+    body := Rectangle {
+        x: 0;
+        width: root.width;
+        y: root.shown ? 0 : 6px;
+        height: root.height;
+        animate y {
+            delay: root.shown ? 120ms : 0;
+            duration: Motion.medium + 80ms;
+            easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+        }
+        @children
+    }
+}
+
+export component Hero {
+    in property <PhoneItem> phone;
+    callback retry();
+    callback show-code();
+
+    private property <bool> connected: root.phone.status == LinkStatus.connected;
+
+    height: root.connected ? greeting.preferred-height : status.preferred-height;
+    animate height {
+        duration: Motion.medium;
+        easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+    }
+
+    Variant {
+        width: root.width;
+        height: root.height;
+        shown: root.connected;
+        greeting := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: self.preferred-height;
+            spacing: Space.s1;
+            Label {
+                text: @tr("{} · CERCA", root.phone.name.to-uppercase());
+                color: Theme.mint;
+            }
+            HorizontalLayout {
+                spacing: Space.s2 + 2px;
+                alignment: start;
+                Text {
+                    text: @tr("¿Qué hacemos con tu");
+                    font-size: Type.headline;
+                    font-weight: 600;
+                    letter-spacing: Type.headline-tracking;
+                    color: Theme.text-hi;
+                    vertical-alignment: bottom;
+                }
+                // La palabra emotiva de la pantalla: el celular, en menta porque está aquí.
+                Text {
+                    text: @tr("celular?");
+                    font-family: Type.serif;
+                    font-italic: true;
+                    font-size: Type.headline * 1.32;
+                    color: Theme.mint;
+                    vertical-alignment: bottom;
+                }
+            }
+        }
+    }
+
+    Variant {
+        width: root.width;
+        height: root.height;
+        shown: !root.connected;
+        status := HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: self.preferred-height;
+            spacing: Space.s6;
+
+            VerticalLayout {
+                alignment: start;
+                padding-top: Space.s2;
+                LinkRings {
+                    width: 84px;
+                    height: 48px;
+                    stroke: 2.2px;
+                    phone-color: Theme.text-lo;
+                    pc-color: Theme.text-hi;
+                    gap-color: Theme.bg;
+                    // Se buscan al ritmo del Latido mientras no hay sesión.
+                    spread: root.connected ? 0 : 0.7 - 0.12 * Pulse.beat;
+                }
+            }
+
+            VerticalLayout {
+                spacing: Space.s2;
+                horizontal-stretch: 1;
+                Label {
+                    text: StatusText.label(root.phone.status);
+                    color: StatusText.tone(root.phone.status);
+                    animate color { duration: Motion.medium; }
+                }
+                Text {
+                    text: StatusText.headline(root.phone.status, root.phone.name);
+                    font-size: Type.headline - 6px;
+                    font-weight: 600;
+                    letter-spacing: Type.headline-tracking;
+                    color: Theme.text-hi;
+                    overflow: elide;
+                }
+                Text {
+                    text: StatusText.detail(root.phone.status, root.phone.hint);
+                    font-size: Type.body;
+                    color: Theme.text-mid;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    padding-top: Space.s2;
+                    spacing: Space.s2;
+                    alignment: start;
+                    if root.phone.status == LinkStatus.scan-required: Pill {
+                        text: @tr("MOSTRAR CÓDIGO");
+                        accent: true;
+                        clicked => {
+                            root.show-code();
+                        }
+                    }
+                    if root.phone.status != LinkStatus.scan-required && root.phone.status != LinkStatus.connecting && root.phone.status != LinkStatus.connected: Pill {
+                        text: @tr("REINTENTAR");
+                        accent: true;
+                        clicked => {
+                            root.retry();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

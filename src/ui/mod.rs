@@ -4,6 +4,9 @@
 //! celular y manda a la red lo que la persona pide. Aquí no hay texto visible: la UI elige las
 //! palabras a partir de los estados.
 
+mod demo;
+mod launcher;
+
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -26,6 +29,7 @@ use crate::{
 pub struct Controller {
     _countdown: Timer,
     _link: Option<LinkHandle>,
+    _demo: demo::Demo,
 }
 
 pub fn attach(window: &AppWindow) -> Controller {
@@ -36,6 +40,8 @@ pub fn attach(window: &AppWindow) -> Controller {
     window.set_code_lifetime(pairing::CODE_LIFETIME_SECS);
     window.set_version(env!("CARGO_PKG_VERSION").into());
     wire_about(window);
+    let launcher = launcher::Launcher::attach(window);
+    let demo = demo::attach(window, launcher);
     window.set_code_seconds_left(pairing::CODE_LIFETIME_SECS);
 
     // Con celulares ya vinculados se abre directo en el tablero.
@@ -77,6 +83,7 @@ pub fn attach(window: &AppWindow) -> Controller {
     Controller {
         _countdown: countdown,
         _link: link,
+        _demo: demo,
     }
 }
 

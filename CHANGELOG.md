@@ -7,19 +7,51 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
-En Windows, la PC ya distingue al instante un celular con Kinlo cerrado de
-uno que no está en la red, en vez de esperar y decir que no lo encontró.
-Para quien contribuye, revisar un cambio antes de abrir el PR es un solo
-comando que hace exactamente lo mismo que CI, y CI tarda varias veces
-menos, así que los PRs ya no se quedan horas esperando ni fallan por
-sorpresa.
+## [0.2.0] - 2026-12-05
+
+El tablero se rehízo para ser el lugar donde pasas el día: tu celular de un
+vistazo, sus notificaciones por app, un lanzador al que basta escribirle y
+un reproductor flotante, con la Isla contando lo que pasa. Por ahora su
+contenido es de muestra, salvo los celulares, su estado y su batería. En
+Windows, la PC distingue al instante un celular con Kinlo cerrado, y revisar
+un cambio antes del PR es un solo comando, igual que CI y mucho más rápido.
 
 ### Added
+- **Tablero nuevo**: a la izquierda, el celular de un vistazo con su
+  batería, su Wi-Fi y sus notificaciones; al centro, las acciones; abajo,
+  lo que suena. Todo cabe en una pantalla sin sentirse cargado.
+- **Lanzador de acciones**: la búsqueda siempre tiene el foco, así que basta
+  con escribir. Los mosaicos que coinciden se reacomodan al instante, ENTER
+  abre el primero y las flechas eligen otro. Cada acción abre su pantalla
+  creciendo desde su mosaico y vuelve a él con ESC.
+- **Todo lo que hará Kinlo, ya en el lanzador**: Spotify, playlists, enviar
+  y recibir archivos, portapapeles, fotos, mandar enlaces, mensajes,
+  llamadas, notificaciones, buscar el celular, control remoto, comandos de
+  la PC y qué hacer al llegar o irte. Por ahora cada una muestra un aviso
+  de «Próximamente», salvo Ajustes.
+- **Selector de celular**: arriba a la izquierda siempre sabes qué celular
+  está al mando y si está cerca. Un clic cambia a otro, va a sus ajustes o
+  vincula uno nuevo.
+- **Notificaciones agrupadas por app**: como en Android, cada grupo muestra
+  la más reciente con las demás apiladas detrás y se abre con un clic.
+  Puedes descartar una, un grupo o todas, y la lista nunca da saltos.
+- **Accesos rápidos del celular**: modo de sonido, No molestar, hacerlo
+  sonar para encontrarlo y compartir el portapapeles, cada uno a un clic.
+- **Reproductor flotante**: lo que suena en tu celular, teñido con el color
+  de la portada, con controles, avance que puedes arrastrar y «me gusta».
+- **La Isla cuenta lo que pasa**: muestra barras de música mientras algo
+  suena y avisa de paso cuando llega una notificación, un archivo o algo
+  copiado en el celular. Un clic en ella te lleva a donde se atiende.
 - **Una sola revisión antes del PR**: `./scripts/check.sh` corre formato,
   clippy, pruebas y la sintaxis de los scripts, igual que CI. Si pasa en tu
   equipo, pasa en el PR; solo lo exclusivo de Windows se revisa allá.
 
 ### Changed
+- **Ajustes de cada celular en su propia pantalla**: la presencia, buscar
+  en toda la red, vincular otro y desvincular se movieron a la acción
+  Ajustes, a un clic desde el lanzador o desde el selector de celular.
+- **Ventana más amplia**: Kinlo abre en un tamaño mayor para que el tablero
+  respire, y el mínimo creció un poco para que nada se corte.
 - **CI mucho más rápido**: las revisiones de cada PR compilan sin optimizar
   y sin símbolos de depuración, con las mismas pruebas y las mismas
   aserciones. Además, la caché se guarda aunque una corrida falle, así que

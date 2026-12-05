@@ -64,6 +64,11 @@ celular físicamente cerca**.
 - [ ] Portapapeles compartido (manual o automático).
 - [ ] Envío de archivos en ambas direcciones.
 - [ ] Batería y estado del celular.
+- [ ] Accesos rápidos desde la PC: modo de sonido, No molestar y hacer sonar el
+      celular para encontrarlo.
+- [ ] Fotos recientes de la cámara y mandar un enlace o texto para abrirlo en
+      el celular.
+- [ ] Llamadas: aviso en la Isla, contestar y ver las recientes.
 - [ ] Descubrimiento de respaldo por BLE GATT (PCs con Bluetooth).
 
 ## Fase 3 — Extras
@@ -71,6 +76,9 @@ celular físicamente cerca**.
 - [ ] WhatsApp lite: ver mensajes y responder con la respuesta rápida.
 - [ ] "Moods": accesos rápidos a playlists favoritas.
 - [ ] Comandos remotos: bloquear la PC, silenciar.
+- [ ] «Al llegar o irte»: qué hace la PC según estés cerca (bloquearse al
+      alejarte, pausar la música, poner No molestar).
+- [ ] Control remoto: el celular como mouse, teclado y presentador.
 - [ ] Modo solo Bluetooth (control básico sin Wi-Fi compartido).
 - [ ] Confirmación en el celular en cada conexión, por PC.
 
