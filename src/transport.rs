@@ -16,7 +16,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, Serve
 use rustls::{
     AlertDescription, CertificateError, ClientConfig, DigitallySignedStruct, SignatureScheme,
 };
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
@@ -123,7 +123,7 @@ impl Transport {
         expected: Option<Fingerprint>,
         limit: Duration,
     ) -> Result<(Stream, Fingerprint), ConnectError> {
-        let tcp = match timeout(limit, TcpStream::connect(addr)).await {
+        let tcp = match timeout(limit, open_tcp(addr)).await {
             Ok(Ok(tcp)) => tcp,
             Ok(Err(error)) => return Err(ConnectError::from_io(&error)),
             Err(_) => return Err(ConnectError::TimedOut),
@@ -166,6 +166,61 @@ impl Transport {
         // Sin SNI: nos conectamos por IP y el celular no lo necesita.
         config.enable_sni = false;
         Ok(config)
+    }
+}
+
+/// Abre la conexión TCP. Por separado del saludo TLS porque en Windows hay que ajustar el socket
+/// antes de conectar.
+async fn open_tcp(addr: SocketAddr) -> io::Result<TcpStream> {
+    let socket = if addr.is_ipv4() {
+        TcpSocket::new_v4()?
+    } else {
+        TcpSocket::new_v6()?
+    };
+    #[cfg(windows)]
+    fail_fast_on_refused(&socket);
+    socket.connect(addr).await
+}
+
+/// Windows reintenta el SYN durante unos 2 s aunque el celular conteste con un rechazo, así que
+/// la espera se agota antes y un celular con Kinlo cerrado se leería como «no encontrado». Sin
+/// reintentos de SYN, el rechazo llega al instante. En una red local la espera completa es más
+/// corta que el primer reintento, así que no se pierde nada.
+#[cfg(windows)]
+fn fail_fast_on_refused(socket: &TcpSocket) {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{
+        SIO_TCP_INITIAL_RTO, SOCKET, SOCKET_ERROR, TCP_INITIAL_RTO_PARAMETERS, WSAGetLastError,
+        WSAIoctl,
+    };
+    // En los encabezados de Windows son `(USHORT) -1` y `(UCHAR) -2`.
+    const UNSPECIFIED_RTT: u16 = u16::MAX;
+    const NO_SYN_RETRANSMISSIONS: u8 = u8::MAX - 1;
+    let params = TCP_INITIAL_RTO_PARAMETERS {
+        Rtt: UNSPECIFIED_RTT,
+        MaxSynRetransmissions: NO_SYN_RETRANSMISSIONS,
+    };
+    let mut returned = 0u32;
+    // SAFETY: el socket está abierto mientras dure la llamada, el búfer de entrada apunta a una
+    // estructura viva con su tamaño real, no hay búfer de salida y la llamada es síncrona.
+    let result = unsafe {
+        WSAIoctl(
+            socket.as_raw_socket() as SOCKET,
+            SIO_TCP_INITIAL_RTO,
+            (&raw const params).cast(),
+            size_of::<TCP_INITIAL_RTO_PARAMETERS>() as u32,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+            None,
+        )
+    };
+    if result == SOCKET_ERROR {
+        // Sin el ajuste todo sigue funcionando; solo el rechazo tarda más en notarse.
+        // SAFETY: solo lee el último error del hilo actual.
+        let code = unsafe { WSAGetLastError() };
+        log::warn!("no se pudo acortar el rechazo de conexión: código {code}");
     }
 }
 

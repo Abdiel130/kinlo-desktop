@@ -50,6 +50,18 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
+# Para CI (`scripts/check.sh --ci`): las mismas pruebas, pero compilando lo más rápido posible.
+# Sin optimizar y sin símbolos de depuración, que es casi todo el tiempo de compilación y el
+# peso de la caché. Las aserciones de depuración y los desbordamientos se siguen revisando
+# igual que en `dev`, así que las pruebas valen lo mismo.
+[profile.ci]
+inherits = "dev"
+opt-level = 0
+debug = false
+
+[profile.ci.package."*"]
+opt-level = 0
+
 # Un solo binario pequeño y sin símbolos de depuración.
 [profile.release]
 lto = true
@@ -59,6 +71,10 @@ panic = "abort"
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["rt", "net", "time", "io-util", "sync", "macros", "test-util"] }
+
+# Para que una conexión rechazada falle al instante en Windows (ver `transport`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_System_IO"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus = { version = "0.9.12", features = ["vendored"] }

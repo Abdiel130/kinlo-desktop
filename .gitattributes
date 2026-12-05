@@ -1,0 +1,6 @@
+# Una prueba compara el hash de Cargo.lock con el del listado de licencias. Si Git le pone
+# saltos CRLF al sacarlo en Windows, el hash cambia y la prueba falla sin motivo.
+Cargo.lock text eol=lf
+
+# Los scripts corren con bash también en el runner de Windows: con saltos CRLF fallan.
+*.sh text eol=lf

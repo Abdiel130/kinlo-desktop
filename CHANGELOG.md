@@ -7,6 +7,37 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+En Windows, la PC ya distingue al instante un celular con Kinlo cerrado de
+uno que no está en la red, en vez de esperar y decir que no lo encontró.
+Para quien contribuye, revisar un cambio antes de abrir el PR es un solo
+comando que hace exactamente lo mismo que CI, y CI tarda varias veces
+menos, así que los PRs ya no se quedan horas esperando ni fallan por
+sorpresa.
+
+### Added
+- **Una sola revisión antes del PR**: `./scripts/check.sh` corre formato,
+  clippy, pruebas y la sintaxis de los scripts, igual que CI. Si pasa en tu
+  equipo, pasa en el PR; solo lo exclusivo de Windows se revisa allá.
+
+### Changed
+- **CI mucho más rápido**: las revisiones de cada PR compilan sin optimizar
+  y sin símbolos de depuración, con las mismas pruebas y las mismas
+  aserciones. Además, la caché se guarda aunque una corrida falle, así que
+  el siguiente push no vuelve a empezar de cero.
+- **Checks con nombres estables**: los checks se llaman «Linux» y
+  «Windows» sin importar la versión del runner, para que un cambio de
+  imagen no deje los PRs sin poder integrarse. Se sigue compilando para
+  Ubuntu 22.04+, Debian 12+ y Windows 10+.
+
+### Fixed
+- **Celular con Kinlo cerrado en Windows**: Windows reintentaba la
+  conexión aunque el celular la rechazara, se agotaba la espera y la
+  ventana decía que no lo encontraba. Ahora el rechazo se nota al instante
+  y el aviso es el correcto.
+- **Listado de licencias en Windows**: las pruebas ya no fallan sin motivo
+  cuando Git cambia los saltos de línea de `Cargo.lock` al descargar el
+  código en Windows.
+
 ## [0.1.0] - 2026-12-03
 
 Kinlo escritorio ya se une con tu celular. La PC muestra un código de un
