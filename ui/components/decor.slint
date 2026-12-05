@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Piezas pequeñas de la identidad: entradas escalonadas, ondas del Latido, el anillo de cuenta
+// regresiva, etiquetas mono y el brillo superior de las tarjetas.
+
+import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
+import { Pulse } from "pulse.slint";
+
+// Entrada escalonada: aparece subiendo 8 px, 50 ms después del elemento anterior.
+export component Rise {
+    in property <bool> shown;
+    in property <int> index;
+
+    opacity: 0;
+
+    body := VerticalLayout {
+        padding-top: 8px;
+        padding-bottom: 0;
+        @children
+    }
+
+    states [
+        visible when root.shown: {
+            opacity: 1;
+            body.padding-top: 0;
+            body.padding-bottom: 8px;
+            in {
+                animate opacity {
+                    delay: Motion.stagger * root.index;
+                    duration: Motion.medium;
+                    easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                }
+                animate body.padding-top, body.padding-bottom {
+                    delay: Motion.stagger * root.index;
+                    duration: Motion.medium + 160ms;
+                    easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                }
+            }
+            out {
+                animate opacity, body.padding-top, body.padding-bottom {
+                    duration: Motion.short * 0.7;
+                    easing: ease-in;
+                }
+            }
+        }
+    ]
+}
+
+// Etiqueta técnica en mono y mayúsculas.
+export component Label inherits Text {
+    color: Theme.text-lo;
+    font-family: Type.mono;
+    font-size: Type.label;
+    font-weight: 500;
+    letter-spacing: Type.label-tracking;
+    vertical-alignment: center;
+}
+
+// Línea de luz de 1 px en el borde superior de una tarjeta: da relieve sin sombras.
+export component Lip {
+    in property <length> radius: Radius.card;
+    height: 1px;
+    Rectangle {
+        x: root.radius * 0.6;
+        width: parent.width - root.radius * 1.2;
+        background: @linear-gradient(90deg, Theme.lip.transparentize(1) 0%, Theme.lip 30%, Theme.lip 70%, Theme.lip.transparentize(1) 100%);
+    }
+}
+
+// Ondas que salen de un centro con cada golpe del Latido.
+export component Ripples {
+    in property <bool> alive: true;
+    in property <length> base: 160px;
+    in property <length> reach: 260px;
+    in property <color> color: Theme.mint;
+
+    private property <float> p1: Pulse.phase;
+    // La segunda onda nace con el segundo golpe.
+    private property <float> p2: Math.mod(Pulse.phase - Motion.second-beat / Motion.beat-period + 1, 1);
+
+    opacity: alive ? 1 : 0;
+    animate opacity { duration: Motion.medium; }
+
+    for p[i] in [root.p1, root.p2]: Rectangle {
+        private property <float> eased: 1 - Math.pow(1 - p, 3);
+        width: root.base + root.reach * self.eased;
+        height: self.width;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: root.color.with-alpha((i == 0 ? 0.20 : 0.12) * Math.pow(1 - p, 1.6));
+    }
+}
+
+// Anillo de cuenta regresiva: el trazo se acorta conforme se acaba el tiempo.
+export component CountdownRing {
+    in property <float> progress: 1;
+    in property <color> color: Theme.text-mid;
+    in property <color> track: Theme.hairline;
+    in property <length> stroke: 1.6px;
+
+    private property <float> s: root.width / 1px;
+    private property <float> r: s / 2 - root.stroke / 1px;
+    private property <float> f: clamp(root.progress, 0.0001, 0.9999);
+    private property <angle> end-angle: -90deg + 360deg * f;
+
+    Rectangle {
+        border-radius: self.width / 2;
+        border-width: root.stroke;
+        border-color: root.track;
+    }
+
+    Path {
+        viewbox-width: root.s;
+        viewbox-height: root.s;
+        stroke: root.color;
+        stroke-width: root.stroke;
+        stroke-line-cap: round;
+        MoveTo { x: root.s / 2; y: root.s / 2 - root.r; }
+        ArcTo {
+            x: root.s / 2 + root.r * Math.cos(root.end-angle);
+            y: root.s / 2 + root.r * Math.sin(root.end-angle);
+            radius-x: root.r;
+            radius-y: root.r;
+            large-arc: root.f > 0.5;
+            sweep: true;
+        }
+    }
+}
+
+// Ícono de trazo coloreado con el tema.
+export component Icon inherits Image {
+    in property <color> tint: Theme.text-mid;
+    width: 16px;
+    height: 16px;
+    colorize: tint;
+}

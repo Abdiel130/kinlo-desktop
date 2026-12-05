@@ -1,6 +1,19 @@
-/target
-/dist
+# Cargo
+/target/
+**/*.rs.bk
+
+# Símbolos de depuración (MSVC)
+*.pdb
+
+# Empaquetado
+/dist/
 *.AppImage
-.idea
-.vscode
+
+# Editores
+.idea/
+.vscode/
+*.swp
+
+# Sistema operativo
 .DS_Store
+Thumbs.db

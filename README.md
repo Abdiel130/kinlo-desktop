@@ -1,11 +1,11 @@
 # Kinlo — escritorio
 
 Hub de escritorio para **Windows y Linux** que conecta tu PC con tu celular
-Android: control total de Spotify (me gusta, playlists, cola, búsqueda),
+Android: control de Spotify como en el auto (me gusta, playlists, cola, búsqueda),
 notificaciones, portapapeles y archivos. **Solo en tu red local y solo mientras
 el celular está cerca.**
 
-Versión actual: **0.0.2**
+Versión actual: **0.1.0**
 
 > Estado: esqueleto inicial. Ver el [roadmap](docs/roadmap.md).
 

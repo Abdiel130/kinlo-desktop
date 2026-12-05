@@ -7,6 +7,99 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+En Windows, la PC ya distingue al instante un celular con Kinlo cerrado de
+uno que no está en la red, en vez de esperar y decir que no lo encontró.
+Para quien contribuye, revisar un cambio antes de abrir el PR es un solo
+comando que hace exactamente lo mismo que CI, y CI tarda varias veces
+menos, así que los PRs ya no se quedan horas esperando ni fallan por
+sorpresa.
+
+### Added
+- **Una sola revisión antes del PR**: `./scripts/check.sh` corre formato,
+  clippy, pruebas y la sintaxis de los scripts, igual que CI. Si pasa en tu
+  equipo, pasa en el PR; solo lo exclusivo de Windows se revisa allá.
+
+### Changed
+- **CI mucho más rápido**: las revisiones de cada PR compilan sin optimizar
+  y sin símbolos de depuración, con las mismas pruebas y las mismas
+  aserciones. Además, la caché se guarda aunque una corrida falle, así que
+  el siguiente push no vuelve a empezar de cero.
+- **Checks con nombres estables**: los checks se llaman «Linux» y
+  «Windows» sin importar la versión del runner, para que un cambio de
+  imagen no deje los PRs sin poder integrarse. Se sigue compilando para
+  Ubuntu 22.04+, Debian 12+ y Windows 10+.
+
+### Fixed
+- **Celular con Kinlo cerrado en Windows**: Windows reintentaba la
+  conexión aunque el celular la rechazara, se agotaba la espera y la
+  ventana decía que no lo encontraba. Ahora el rechazo se nota al instante
+  y el aviso es el correcto.
+- **Listado de licencias en Windows**: las pruebas ya no fallan sin motivo
+  cuando Git cambia los saltos de línea de `Cargo.lock` al descargar el
+  código en Windows.
+
+## [0.1.0] - 2026-12-03
+
+Kinlo escritorio ya se une con tu celular. La PC muestra un código de un
+solo uso; lo escaneas con la app de Android y quedan vinculados, sin
+cuentas, sin contraseñas y sin salir de tu red. Desde entonces la PC busca
+a tu celular sola, se conecta cifrada y sabe si estás cerca. La ventana
+estrena la identidad visual «Latido», compartida con Android: abre con una
+animación de arranque y tiene una pantalla «Acerca de» que explica qué es
+Kinlo y da crédito a todo lo que lo hace posible.
+
+### Added
+- **Vincular con un código**: la PC muestra un QR que cambia solo cada poco
+  tiempo. Al escanearlo, los dos equipos se verifican entre sí y la
+  conexión queda cifrada con TLS 1.3. Esta PC nunca guarda contraseñas ni
+  tokens.
+- **Identidad propia de la PC**: cada PC tiene una huella única que tu
+  celular reconoce. Si cambia sin que la hayas desvinculado, el celular no
+  se conecta.
+- **Reconexión automática**: la PC encuentra sola a tus celulares
+  vinculados en la red local y muestra en todo momento si está buscando,
+  conectando o conectada. Si no aparece, puedes buscar en toda la red.
+- **Saber que estás cerca**: cada celular elige cómo comprobarlo, por Wi-Fi,
+  por Bluetooth o con el código en cada sesión. Con Bluetooth, la sesión se
+  cierra en cuanto te alejas aunque sigas en la red.
+- **Celulares vinculados y sus ajustes**: ves tus celulares, cambias sus
+  ajustes uno por uno y puedes desvincular cualquiera.
+- **Avisos claros**: si falta red, si el celular pide el código, si debe
+  acercarse o si alguno de los dos necesita actualizarse, la ventana dice
+  qué hacer.
+- **Arranque animado**: al abrir, los dos anillos de Kinlo llegan desde los
+  lados, se unen con un latido y la tinta se recoge en la Isla para dejarte
+  en la pantalla. Dura poco más de dos segundos y un clic lo salta.
+- **Pantalla «Acerca de»**: se abre desde el botón junto a la Isla con la
+  misma expansión que el resto de la app, y se cierra con Escape. Cuenta qué
+  es Kinlo y sus principios, y trae tres pestañas:
+  - **Esta PC**: versión, protocolo, sistema, redes, con qué se compiló,
+    dónde guarda sus datos y la huella de la PC, con un botón para copiar
+    todo al reportar un problema.
+  - **Créditos**: Slint, Rust, Tokio, rustls, btleplug y las fuentes, entre
+    otros, con lo que aporta cada uno.
+  - **Licencias**: un buscador con la licencia y el texto completo de cada
+    uno de los más de 300 componentes que viajan dentro del programa,
+    incluida la biblioteca estándar de Rust, libdbus y las fuentes.
+- **Avisos legales completos**: el copyright, que Kinlo se ofrece sin
+  garantía, el texto íntegro de la GPL v3 y el enlace al código fuente están
+  siempre a dos clics, como pide la licencia.
+- **Licencias documentadas**: una guía explica por qué Kinlo sigue bajo GPL
+  v3, cómo cumple con lo que usa y qué reglas de Spotify seguirá la música.
+
+### Changed
+- **Identidad visual «Latido»**: colores, tipografías, íconos y animaciones
+  propios, con una Isla arriba que muestra el estado del enlace.
+- **Ventana sin Qt**: Kinlo ya no puede terminar enlazado a Qt aunque la PC
+  donde se compila lo tenga instalado. Siempre dibuja igual, con su propio
+  motor, y no depende de bibliotecas de Qt en el sistema.
+- **Spotify como control remoto**: el plan de la música queda acotado a lo
+  que hace Spotify en el auto: reproducir, elegir playlist, la cola, la
+  búsqueda y «me gusta». Crear y editar playlists se queda en la app de
+  Spotify.
+- **Protocolo y arquitectura al día**: la documentación describe cómo se
+  vinculan, se encuentran y se comprueban la PC y el celular.
+
 ## [0.0.2] - 2026-12-02
 
 Kinlo escritorio deja claro en qué PCs funciona y llegará más fácil de usar

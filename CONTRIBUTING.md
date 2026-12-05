@@ -22,7 +22,7 @@ también: `libfontconfig-dev` y `libxkbcommon-dev`.
 git clone https://github.com/<tu-usuario>/kinlo-desktop.git
 cd kinlo-desktop
 cargo run
-cargo test
+./scripts/check.sh
 ```
 
 ## Convenciones
@@ -55,7 +55,7 @@ cargo test
 
 1. Haz fork y crea una rama desde `main` (`feature/<nombre>`).
 2. Haz tus cambios con pruebas.
-3. `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`.
+3. `./scripts/check.sh`: las mismas revisiones que corre CI en el PR.
 4. Abre el PR llenando la plantilla.
 5. CI (Linux y Windows) y el CLA deben quedar en verde.
 

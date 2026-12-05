@@ -51,9 +51,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      - name: Revisiones
+        shell: bash
+        run: bash scripts/check.sh --ci
       - run: cargo build --release --locked
       # En Linux va dentro de un .tar.gz: un archivo suelto pierde el permiso de
       # ejecución al subirse y descargarse, y el usuario tendría que darle chmod.

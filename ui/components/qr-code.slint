@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Código QR con la forma de Kinlo: los módulos de cada fila se funden en píldoras, los tres ojos
+// son anillos redondeados de la familia del Eslabón y al centro va el logo. Rust entrega la
+// figura de los módulos (sin ojos ni centro) en centésimas de módulo.
+
+import { Theme } from "../theme.slint";
+import { LinkRings } from "link-rings.slint";
+
+component Eye {
+    in property <length> module;
+    in property <color> ink;
+    width: module * 7;
+    height: module * 7;
+
+    Rectangle {
+        border-radius: root.module * 2.4;
+        border-width: root.module;
+        border-color: root.ink;
+    }
+
+    Rectangle {
+        width: root.module * 3;
+        height: root.module * 3;
+        border-radius: root.module * 1.15;
+        background: root.ink;
+    }
+}
+
+export component QrCode {
+    in property <string> commands;
+    in property <int> modules: 25;
+    in property <int> badge-modules: 7;
+    in property <color> ink: Theme.ink;
+
+    private property <length> module: root.width / max(root.modules, 1);
+    // Lado del logo del centro; la pantalla lo usa para abrir el código desde ahí.
+    out property <length> badge-size: module * (root.badge-modules - 1);
+
+    Path {
+        commands: root.commands;
+        fill: root.ink;
+        // Rust trabaja en centésimas de módulo: así los arcos chicos salen redondos.
+        viewbox-width: root.modules * 100;
+        viewbox-height: root.modules * 100;
+    }
+
+    Eye {
+        x: 0;
+        y: 0;
+        module: root.module;
+        ink: root.ink;
+    }
+
+    Eye {
+        x: root.width - self.width;
+        y: 0;
+        module: root.module;
+        ink: root.ink;
+    }
+
+    Eye {
+        x: 0;
+        y: root.height - self.height;
+        module: root.module;
+        ink: root.ink;
+    }
+
+    // El logo al centro: el ícono de la app en miniatura.
+    Rectangle {
+        width: root.badge-size;
+        height: self.width;
+        border-radius: self.width * 0.3;
+        background: root.ink;
+
+        LinkRings {
+            width: parent.width * 0.74;
+            height: parent.width * 0.44;
+            stroke: max(1.6px, parent.width * 0.06);
+            gap-color: root.ink;
+        }
+    }
+}

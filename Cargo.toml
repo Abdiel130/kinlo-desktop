@@ -1,6 +1,6 @@
 [package]
 name = "kinlo"
-version = "0.0.2"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Hub de escritorio de Kinlo: controla tu celular Android desde la PC, solo en red local y con el celular cerca."
@@ -10,10 +10,57 @@ readme = "README.md"
 publish = false
 
 [dependencies]
-slint = "1"
+btleplug = "0.13.5"
+data-encoding = "2.11.1"
+directories = "6.0.0"
+futures-util = "0.3.34"
+hmac = "0.13.0"
+if-addrs = "0.15.0"
+log = "0.4.35"
+qrcode = { version = "0.14", default-features = false }
+rcgen = "0.14.7"
+rustls = { version = "0.23.47", default-features = false, features = ["ring", "std"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.0"
+# Sin las features por defecto: traen el backend de Qt, que entra al binario si la máquina que
+# compila tiene Qt instalado. Kinlo dibuja con winit + femtovg.
+slint = { version = "1", default-features = false, features = [
+    "std",
+    "backend-winit",
+    "renderer-femtovg",
+    "renderer-software",
+    "accessibility",
+    "compat-1-2",
+] }
+thiserror = "2"
+tokio = { version = "1.54.1", features = ["rt", "net", "time", "io-util", "sync", "macros"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
+uuid = "1"
 
 [build-dependencies]
 slint-build = "1"
+
+# En desarrollo, las dependencias (Slint, femtovg, winit…) se compilan optimizadas: el dibujo
+# y las animaciones corren en ese código, y sin optimizar no llegan a 60 fps. El crate propio
+# se queda casi sin optimizar para que recompilar siga siendo rápido.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# Para CI (`scripts/check.sh --ci`): las mismas pruebas, pero compilando lo más rápido posible.
+# Sin optimizar y sin símbolos de depuración, que es casi todo el tiempo de compilación y el
+# peso de la caché. Las aserciones de depuración y los desbordamientos se siguen revisando
+# igual que en `dev`, así que las pruebas valen lo mismo.
+[profile.ci]
+inherits = "dev"
+opt-level = 0
+debug = false
+
+[profile.ci.package."*"]
+opt-level = 0
 
 # Un solo binario pequeño y sin símbolos de depuración.
 [profile.release]
@@ -21,3 +68,13 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt", "net", "time", "io-util", "sync", "macros", "test-util"] }
+
+# Para que una conexión rechazada falle al instante en Windows (ver `transport`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_System_IO"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = { version = "0.9.12", features = ["vendored"] }

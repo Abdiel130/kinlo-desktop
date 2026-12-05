@@ -2,7 +2,8 @@
 
 Reglas para cualquier persona o agente que escriba código en este repositorio. El
 contexto está en [README.md](README.md), [docs/architecture.md](docs/architecture.md)
-y [protocol/PROTOCOL.md](protocol/PROTOCOL.md).
+y [protocol/PROTOCOL.md](protocol/PROTOCOL.md). Toda pantalla sigue la identidad
+visual de [docs/design.md](docs/design.md), compartida con `kinlo-android`.
 
 Principio rector: **antes de crear algo, busca lo que ya existe.**
 
@@ -35,10 +36,12 @@ Principio rector: **antes de crear algo, busca lo que ya existe.**
 ## 3. Antes de dar algo por terminado
 
 ```bash
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+./scripts/check.sh
 ```
+
+Corre formato, clippy, pruebas y la sintaxis de los scripts: lo mismo que CI en
+cada PR. Si aquí pasa, en el PR también (salvo el código exclusivo de Windows,
+que solo se revisa en el runner de Windows).
 
 ## 4. Registro de cambios
 

@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Controles del tablero: píldoras de acción, interruptor y selector segmentado. Todos con
+// hairline en reposo y relleno suave al pasar: nada de botones sólidos genéricos.
+
+import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
+import { Label } from "decor.slint";
+
+// Píldora de acción con texto en mono. `accent` la tiñe de menta (lo que reconecta).
+export component Pill {
+    in property <string> text;
+    in property <bool> accent;
+    callback clicked();
+
+    min-width: label.preferred-width + Space.s5 * 2;
+    height: 32px;
+
+    Rectangle {
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: root.accent ? Theme.mint.with-alpha(touch.has-hover ? 0.6 : 0.35) : touch.has-hover ? Theme.text-lo : Theme.hairline;
+        background: touch.pressed ? Theme.surface-raised : touch.has-hover ? Theme.surface : transparent;
+        animate border-color, background { duration: Motion.micro; }
+    }
+
+    label := Label {
+        text: root.text;
+        color: root.accent ? Theme.mint : touch.has-hover ? Theme.text-hi : Theme.text-mid;
+        animate color { duration: Motion.micro; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Interruptor: el pulgar es papel sobre tinta, y se vuelve menta al encender.
+export component Switch {
+    in-out property <bool> checked;
+    callback toggled(bool);
+
+    width: 38px;
+    height: 22px;
+
+    track := Rectangle {
+        border-radius: self.height / 2;
+        background: root.checked ? Theme.mint.with-alpha(0.22) : Theme.surface-raised;
+        border-width: 1px;
+        border-color: root.checked ? Theme.mint.with-alpha(0.45) : Theme.hairline;
+        animate background, border-color { duration: Motion.short; }
+
+        Rectangle {
+            x: root.checked ? parent.width - self.width - 3px : 3px;
+            y: 3px;
+            width: parent.height - 6px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.checked ? Theme.mint : Theme.text-lo;
+            animate x {
+                duration: Motion.short;
+                easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+            }
+            animate background { duration: Motion.short; }
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// Una opción del selector segmentado.
+export component Segment {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+
+    min-width: label.preferred-width + Space.s4 * 2;
+    height: 28px;
+
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.selected ? Theme.surface-raised : touch.has-hover ? Theme.surface : transparent;
+        border-width: root.selected ? 1px : 0;
+        border-color: Theme.hairline;
+        animate background { duration: Motion.micro; }
+    }
+
+    label := Label {
+        text: root.text;
+        color: root.selected ? Theme.text-hi : Theme.text-lo;
+        animate color { duration: Motion.micro; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
