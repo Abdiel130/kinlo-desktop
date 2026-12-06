@@ -5,7 +5,7 @@ Android: control de Spotify como en el auto (me gusta, playlists, cola, búsqued
 notificaciones, portapapeles y archivos. **Solo en tu red local y solo mientras
 el celular está cerca.**
 
-Versión actual: **0.2.0**
+Versión actual: **0.2.1**
 
 > Estado: esqueleto inicial. Ver el [roadmap](docs/roadmap.md).
 

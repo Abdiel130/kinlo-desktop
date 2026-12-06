@@ -7,6 +7,8 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-06
+
 En Windows, la PC ya avisa siempre que un celular dejó de reconocerla, en
 vez de quedarse buscándolo sin fin. Además, publicar una versión vuelve a
 pasar las mismas revisiones que CI justo después de subir el número, así
