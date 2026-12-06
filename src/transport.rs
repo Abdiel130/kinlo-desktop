@@ -8,15 +8,22 @@
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::{
+    ClientSessionStore, Resumption, Tls12ClientSessionValue, Tls13ClientSessionValue,
+};
 use rustls::crypto::{CryptoProvider, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 use rustls::{
-    AlertDescription, CertificateError, ClientConfig, DigitallySignedStruct, SignatureScheme,
+    AlertDescription, CertificateError, ClientConfig, DigitallySignedStruct, NamedGroup,
+    SignatureScheme,
 };
+use tokio::io::AsyncReadExt;
 use tokio::net::{TcpSocket, TcpStream};
+use tokio::sync::Notify;
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
@@ -24,6 +31,11 @@ use tokio_rustls::client::TlsStream;
 use crate::identity::{Fingerprint, Identity};
 
 pub type Stream = TlsStream<TcpStream>;
+
+/// Cuánto se espera, tras el saludo TLS, a que el celular diga si aceptó el certificado de esta
+/// PC. Un celular que acepta responde en un ida y vuelta; si no manda tickets de sesión, se sigue
+/// al agotarse esta espera, como si hubiera aceptado.
+const ACCEPT_WAIT: Duration = Duration::from_millis(500);
 
 /// Por qué no se pudo abrir (o se cayó) una conexión.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -131,16 +143,20 @@ impl Transport {
         // Mensajes pequeños: que salgan de inmediato.
         tcp.set_nodelay(true)
             .map_err(|e| ConnectError::from_io(&e))?;
+        let verdict = Arc::new(Verdict::default());
         let config = self
-            .client_config(expected)
+            .client_config(expected, verdict.clone())
             .map_err(|e| ConnectError::Tls(e.to_string()))?;
         let connector = TlsConnector::from(Arc::new(config));
         let name = ServerName::IpAddress(addr.ip().into());
-        let stream = match timeout(limit, connector.connect(name, tcp)).await {
+        let mut stream = match timeout(limit, connector.connect(name, tcp)).await {
             Ok(Ok(stream)) => stream,
             Ok(Err(error)) => return Err(ConnectError::from_io(&error)),
             Err(_) => return Err(ConnectError::TimedOut),
         };
+        if let Ok(Err(error)) = timeout(ACCEPT_WAIT.min(limit), verdict.wait(&mut stream)).await {
+            return Err(error);
+        }
         let peer = stream
             .get_ref()
             .1
@@ -151,7 +167,11 @@ impl Transport {
         Ok((stream, peer))
     }
 
-    fn client_config(&self, expected: Option<Fingerprint>) -> Result<ClientConfig, rustls::Error> {
+    fn client_config(
+        &self,
+        expected: Option<Fingerprint>,
+        verdict: Arc<Verdict>,
+    ) -> Result<ClientConfig, rustls::Error> {
         let verifier = PinnedVerifier {
             expected,
             provider: self.provider.clone(),
@@ -165,7 +185,73 @@ impl Transport {
             .with_client_auth_cert(vec![cert], key)?;
         // Sin SNI: nos conectamos por IP y el celular no lo necesita.
         config.enable_sni = false;
+        // Sin reanudar sesiones (cada conexión presenta el certificado completo); los tickets
+        // solo sirven para saber que el celular aceptó a esta PC.
+        config.resumption = Resumption::store(verdict);
         Ok(config)
+    }
+}
+
+/// Lo que el celular respondió al certificado de esta PC.
+///
+/// En TLS 1.3 la PC termina su parte del saludo antes de que el celular revise su certificado.
+/// Si la PC mandara `sys.hello` de inmediato y el celular la rechazara, el celular cerraría con
+/// ese mensaje sin leer y su sistema mandaría un RST. Windows descarta lo que aún no se leyó al
+/// recibir un RST, así que la alerta de rechazo se perdería y el celular se vería como un corte
+/// de red. Por eso la PC calla hasta saber la respuesta: un ticket de sesión significa
+/// «aceptada» y la alerta llega completa en cualquier sistema.
+#[derive(Debug, Default)]
+struct Verdict {
+    accepted: AtomicBool,
+    notify: Notify,
+}
+
+impl Verdict {
+    /// Espera el ticket del celular o lo que llegue en su lugar (la alerta de rechazo, un cierre).
+    async fn wait(&self, stream: &mut Stream) -> Result<(), ConnectError> {
+        let mut byte = [0u8; 1];
+        let read = tokio::select! {
+            biased;
+            () = self.notify.notified() => return Ok(()),
+            read = stream.read(&mut byte) => read,
+        };
+        // El ticket pudo llegar en la misma lectura que un cierre: lo que cuenta es que aceptó, y
+        // el cierre lo verá la sesión.
+        if self.accepted.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        match read {
+            Err(error) => Err(ConnectError::from_io(&error)),
+            Ok(0) => Err(ConnectError::Io("el celular cerró la conexión".into())),
+            Ok(_) => Err(ConnectError::Tls(
+                "el celular habló antes del saludo".into(),
+            )),
+        }
+    }
+}
+
+impl ClientSessionStore for Verdict {
+    fn set_kx_hint(&self, _: ServerName<'static>, _: NamedGroup) {}
+
+    fn kx_hint(&self, _: &ServerName<'_>) -> Option<NamedGroup> {
+        None
+    }
+
+    fn set_tls12_session(&self, _: ServerName<'static>, _: Tls12ClientSessionValue) {}
+
+    fn tls12_session(&self, _: &ServerName<'_>) -> Option<Tls12ClientSessionValue> {
+        None
+    }
+
+    fn remove_tls12_session(&self, _: &ServerName<'static>) {}
+
+    fn insert_tls13_ticket(&self, _: ServerName<'static>, _: Tls13ClientSessionValue) {
+        self.accepted.store(true, Ordering::Release);
+        self.notify.notify_one();
+    }
+
+    fn take_tls13_ticket(&self, _: &ServerName<'static>) -> Option<Tls13ClientSessionValue> {
+        None
     }
 }
 
@@ -403,6 +489,69 @@ pub(crate) mod tests {
             .await
             .err();
         assert_eq!(error, Some(ConnectError::WrongPeer));
+    }
+
+    /// Celular de prueba que acepta o rechaza y luego se queda esperando el `sys.hello`.
+    async fn phone_server(phone: &Identity, allowed: Arc<AllowList>, tickets: usize) -> SocketAddr {
+        let mut config = ServerConfig::clone(phone_acceptor(phone, allowed).config());
+        config.send_tls13_tickets = tickets;
+        let acceptor = TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    if let Ok(mut tls) = acceptor.accept(tcp).await {
+                        let mut buf = [0u8; 64];
+                        let _ = tls.read(&mut buf).await;
+                    }
+                });
+            }
+        });
+        addr
+    }
+
+    /// El rechazo se sabe al conectar, antes de que la PC escriba nada: así el celular no cierra
+    /// con datos sin leer y la alerta no se pierde en Windows.
+    #[tokio::test]
+    async fn rejection_is_known_before_the_pc_speaks() {
+        let pc = Arc::new(Identity::generate().expect("pc"));
+        let phone = Identity::generate().expect("cel");
+        let addr = phone_server(&phone, allow(vec![]), 2).await;
+        let error = Transport::new(pc)
+            .connect(addr, Some(phone.fingerprint), Duration::from_secs(2))
+            .await
+            .err();
+        assert_eq!(error, Some(ConnectError::Rejected));
+    }
+
+    #[tokio::test]
+    async fn acceptance_is_confirmed_by_the_ticket_without_waiting() {
+        let pc = Arc::new(Identity::generate().expect("pc"));
+        let phone = Identity::generate().expect("cel");
+        let addr = phone_server(&phone, allow(vec![pc.fingerprint]), 2).await;
+        let start = std::time::Instant::now();
+        Transport::new(pc)
+            .connect(addr, Some(phone.fingerprint), Duration::from_secs(2))
+            .await
+            .expect("conectar");
+        assert!(
+            start.elapsed() < ACCEPT_WAIT,
+            "esperó de más: {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_phone_without_tickets_still_connects() {
+        let pc = Arc::new(Identity::generate().expect("pc"));
+        let phone = Identity::generate().expect("cel");
+        let addr = phone_server(&phone, allow(vec![pc.fingerprint]), 0).await;
+        Transport::new(pc)
+            .connect(addr, Some(phone.fingerprint), Duration::from_secs(2))
+            .await
+            .expect("conectar");
     }
 
     #[tokio::test]
