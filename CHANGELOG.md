@@ -7,6 +7,27 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-06
+
+En Windows, la PC ya avisa siempre que un celular dejó de reconocerla, en
+vez de quedarse buscándolo sin fin. Además, publicar una versión vuelve a
+pasar las mismas revisiones que CI justo después de subir el número, así
+que una versión nueva ya no puede salir rota por el propio cambio de
+versión.
+
+### Fixed
+- **Celular que ya no reconoce esta PC, también en Windows**: cuando el
+  celular desvinculaba la PC, en Windows a veces su aviso de rechazo se
+  perdía en el camino y la PC lo tomaba como un corte de red. Seguía
+  reintentando y mostraba «buscando». Ahora la PC espera la respuesta del
+  celular antes de hablar, el aviso llega completo en Linux y en Windows,
+  y deja de reintentar como corresponde.
+- **Versiones que se publican a la primera**: subir de versión ya no rompe
+  la revisión de licencias de terceros, que confundía el número nuevo de
+  Kinlo con un cambio en sus dependencias. Además, al subir la versión se
+  corren en seguida las mismas revisiones que CI, y si algo falla avisa que
+  no se haga commit ni tag.
+
 ## [0.2.0] - 2026-12-05
 
 El tablero se rehízo para ser el lugar donde pasas el día: tu celular de un

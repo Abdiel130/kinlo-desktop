@@ -46,6 +46,16 @@ def shipped(target: str) -> set[str]:
     return {line.split(" (")[0].strip() for line in out.splitlines() if line.strip()}
 
 
+def lock_without_own_version() -> str:
+    """Cargo.lock sin la versión de Kinlo: subir de versión no cambia a los terceros.
+
+    La prueba `listing_matches_the_lock_file` hace lo mismo, así `up-version.sh`
+    no obliga a regenerar el listado.
+    """
+    text = (ROOT / "Cargo.lock").read_bytes().decode("utf-8")
+    return re.sub(r'(name = "kinlo"\nversion = ")[^"]*', r"\g<1>", text, count=1)
+
+
 def read(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").strip()
 
@@ -197,7 +207,7 @@ def main() -> int:
         return 1
 
     components.sort(key=lambda c: c["name"].lower())
-    lock = hashlib.sha256((ROOT / "Cargo.lock").read_bytes()).hexdigest()
+    lock = hashlib.sha256(lock_without_own_version().encode("utf-8")).hexdigest()
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(
         json.dumps({"lock_sha256": lock, "components": components, "texts": texts.items},

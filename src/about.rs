@@ -228,13 +228,36 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
 
+    /// Cargo.lock sin la versión de Kinlo, igual que `scripts/third-party.py`: subir de
+    /// versión con `up-version.sh` no cambia a los terceros y no debe romper esta prueba.
+    fn without_own_version(lock: &str) -> String {
+        const OWN: &str = "name = \"kinlo\"\nversion = \"";
+        let Some(start) = lock.find(OWN).map(|at| at + OWN.len()) else {
+            return lock.to_owned();
+        };
+        let end = lock[start..].find('"').map_or(start, |len| start + len);
+        format!("{}{}", &lock[..start], &lock[end..])
+    }
+
     #[test]
     fn listing_matches_the_lock_file() {
         let listing: Listing = serde_json::from_str(THIRD_PARTY).expect("listado");
-        let lock = data_encoding::HEXLOWER.encode(&Sha256::digest(include_bytes!("../Cargo.lock")));
+        let lock = without_own_version(include_str!("../Cargo.lock"));
+        let lock = data_encoding::HEXLOWER.encode(&Sha256::digest(lock.as_bytes()));
         assert_eq!(
             listing.lock_sha256, lock,
             "Cargo.lock cambió: corre `python3 scripts/third-party.py`"
+        );
+    }
+
+    #[test]
+    fn version_bump_keeps_the_listing_valid() {
+        let lock = "[[package]]\nname = \"kinlo\"\nversion = \"0.1.0\"\n";
+        let bumped = lock.replace("0.1.0", "0.2.0");
+        assert_eq!(without_own_version(lock), without_own_version(&bumped));
+        assert_eq!(
+            without_own_version(lock),
+            "[[package]]\nname = \"kinlo\"\nversion = \"\"\n"
         );
     }
 

@@ -43,6 +43,13 @@ Corre formato, clippy, pruebas y la sintaxis de los scripts: lo mismo que CI en
 cada PR. Si aquí pasa, en el PR también (salvo el código exclusivo de Windows,
 que solo se revisa en el runner de Windows).
 
+- Kinlo se entrega en **Linux y Windows**, y debe funcionar igual de bien en
+  los dos. Todo lo que toque red, archivos o procesos se piensa para ambos: por
+  ejemplo, Windows descarta lo no leído al recibir un RST de TCP y Linux no.
+  Que pase en Linux no basta si el cambio depende del sistema.
+- `./up-version.sh` cambia `Cargo.lock` y al terminar vuelve a correr
+  `./scripts/check.sh`. No se hace commit ni tag si falla.
+
 ## 4. Registro de cambios
 
 Todo cambio que se pueda **notar usando la app** se anota en
