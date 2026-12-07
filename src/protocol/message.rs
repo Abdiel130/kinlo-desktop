@@ -85,6 +85,145 @@ pub struct BatteryState {
     pub charging: bool,
 }
 
+// ── Notificaciones ──────────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotifMessage {
+    pub sender: String,
+    pub text: String,
+    #[serde(default)]
+    pub age_ms: u64,
+    #[serde(default)]
+    pub me: bool,
+}
+
+/// Una notificación del celular tal como viaja.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotifItem {
+    pub key: String,
+    pub app: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub age_ms: u64,
+    #[serde(default)]
+    pub conversation: bool,
+    #[serde(default)]
+    pub can_reply: bool,
+    /// PNG en base64.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub messages: Vec<NotifMessage>,
+}
+
+/// Una app del celular: nombre, ícono (PNG en base64) y color.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotifApp {
+    pub app: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotifState {
+    pub access: bool,
+    #[serde(default)]
+    pub items: Vec<NotifItem>,
+    #[serde(default)]
+    pub apps: Vec<NotifApp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotifPosted {
+    pub item: NotifItem,
+    #[serde(default)]
+    pub alert: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Keys {
+    pub keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reply {
+    pub key: String,
+    pub text: String,
+}
+
+// ── Mensajes ────────────────────────────────────────────────────────────────────────────────
+
+/// Por dónde se puede mandar un mensaje nuevo desde el celular.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelInfo {
+    pub id: String,
+    #[serde(default)]
+    pub app: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint: Option<String>,
+    #[serde(default = "default_true")]
+    pub ready: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactNumber {
+    pub number: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub starred: bool,
+    #[serde(default)]
+    pub numbers: Vec<ContactNumber>,
+    #[serde(default)]
+    pub channels: Vec<String>,
+    #[serde(default)]
+    pub direct: Vec<String>,
+}
+
+/// Respuesta de `contacts.list`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ContactBook {
+    pub access: bool,
+    pub channels: Vec<ChannelInfo>,
+    pub items: Vec<ContactInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SendMessage {
+    pub channel: String,
+    pub to: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Respuesta de `msg.send`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Delivery {
+    pub delivery: String,
+}
+
 /// Mensajes que esta PC entiende o envía.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
@@ -99,6 +238,14 @@ pub enum Message {
     PairRevoke,
     PresenceState(PresenceInfo),
     BatteryState(BatteryState),
+    NotifState(NotifState),
+    NotifPosted(Box<NotifPosted>),
+    NotifRemoved(Keys),
+    NotifApp(NotifApp),
+    NotifDismiss(Keys),
+    NotifReply(Reply),
+    ContactsList,
+    MsgSend(SendMessage),
     /// Un tipo que esta versión no conoce: se ignora o se responde `unknown_type`.
     Unknown(String),
 }
@@ -117,6 +264,14 @@ impl Message {
             Self::PairRevoke => "pair.revoke",
             Self::PresenceState(_) => "presence.state",
             Self::BatteryState(_) => "battery.state",
+            Self::NotifState(_) => "notif.state",
+            Self::NotifPosted(_) => "notif.posted",
+            Self::NotifRemoved(_) => "notif.removed",
+            Self::NotifApp(_) => "notif.app",
+            Self::NotifDismiss(_) => "notif.dismiss",
+            Self::NotifReply(_) => "notif.reply",
+            Self::ContactsList => "contacts.list",
+            Self::MsgSend(_) => "msg.send",
             Self::Unknown(kind) => kind,
         }
     }
@@ -136,7 +291,15 @@ impl Message {
             Self::PairRequest(body) | Self::PairAccept(body) => to_value(body),
             Self::PresenceState(body) => to_value(body),
             Self::BatteryState(body) => to_value(body),
-            Self::Ping | Self::Pong | Self::PairRevoke | Self::Unknown(_) => empty_body(),
+            Self::NotifState(body) => to_value(body),
+            Self::NotifPosted(body) => to_value(body),
+            Self::NotifRemoved(body) | Self::NotifDismiss(body) => to_value(body),
+            Self::NotifApp(body) => to_value(body),
+            Self::NotifReply(body) => to_value(body),
+            Self::MsgSend(body) => to_value(body),
+            Self::Ping | Self::Pong | Self::PairRevoke | Self::ContactsList | Self::Unknown(_) => {
+                empty_body()
+            }
         };
         Envelope {
             id,
@@ -161,6 +324,14 @@ impl Message {
             "pair.revoke" => Self::PairRevoke,
             "presence.state" => Self::PresenceState(from_value(body)?),
             "battery.state" => Self::BatteryState(from_value(body)?),
+            "notif.state" => Self::NotifState(from_value(body)?),
+            "notif.posted" => Self::NotifPosted(Box::new(from_value(body)?)),
+            "notif.removed" => Self::NotifRemoved(from_value(body)?),
+            "notif.app" => Self::NotifApp(from_value(body)?),
+            "notif.dismiss" => Self::NotifDismiss(from_value(body)?),
+            "notif.reply" => Self::NotifReply(from_value(body)?),
+            "contacts.list" => Self::ContactsList,
+            "msg.send" => Self::MsgSend(from_value(body)?),
             other => Self::Unknown(other.to_owned()),
         })
     }
@@ -191,6 +362,42 @@ mod tests {
         assert!(welcome.auto_reconnect);
         assert!(!welcome.presence.ble);
         assert!(welcome.topics.is_empty());
+    }
+
+    #[test]
+    fn notifications_tolerate_missing_optional_fields() {
+        let envelope: Envelope = serde_json::from_str(
+            r#"{"id":4,"type":"notif.posted","body":{"item":{"key":"k","app":"com.whatsapp","title":"Ana","ageMs":1200},"alert":true,"nuevo":1}}"#,
+        )
+        .expect("sobre");
+        let Message::NotifPosted(posted) = Message::parse(&envelope).expect("mensaje") else {
+            panic!("debía ser notif.posted");
+        };
+        assert!(posted.alert);
+        assert_eq!(posted.item.age_ms, 1200);
+        assert!(posted.item.messages.is_empty());
+        assert!(!posted.item.can_reply);
+    }
+
+    #[test]
+    fn orders_travel_with_camel_case_bodies() {
+        let send = Message::MsgSend(SendMessage {
+            channel: "sms".into(),
+            to: "+52".into(),
+            text: "Hola".into(),
+            name: None,
+        });
+        let json = serde_json::to_value(send.envelope(3, None)).expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({"id":3,"type":"msg.send","body":{"channel":"sms","to":"+52","text":"Hola"}})
+        );
+        let book: ContactBook = serde_json::from_str(
+            r#"{"ok":true,"access":true,"channels":[{"id":"sms","app":"x","name":"Mensajes","ready":false}],"items":[{"id":"1","name":"Ana","numbers":[{"number":"+52","kind":"mobile"}]}]}"#,
+        )
+        .expect("libreta");
+        assert!(!book.channels[0].ready);
+        assert_eq!(book.items[0].numbers[0].kind, "mobile");
     }
 
     #[test]

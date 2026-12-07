@@ -18,6 +18,8 @@ pub const PING_INTERVAL: Duration = Duration::from_secs(10);
 pub const PEER_SILENCE_LIMIT: Duration = Duration::from_secs(30);
 /// Plazo para el saludo y para cada paso del emparejamiento.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Plazo para que el celular responda una orden.
+pub const ORDER_TIMEOUT: Duration = Duration::from_secs(8);
 /// Ventana del token de presencia BLE, en segundos.
 pub const PRESENCE_WINDOW_SECS: u64 = 30;
 

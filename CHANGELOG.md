@@ -7,6 +7,51 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
+Las notificaciones del tablero ya son las de tu celular, en el momento en
+que llegan, y desaparecen de la PC en cuanto te desconectas. Los chats se
+responden sin tomar el celular: desde la tarjeta, desde la Isla o desde el
+propio aviso del sistema. Y la nueva sección «Mensajes» te deja escribirle a
+cualquier contacto por SMS, WhatsApp, Telegram o Signal, eligiendo por dónde
+al momento de enviar. Funciona en Linux y en Windows.
+
+### Added
+- **Notificaciones reales del celular**: el tablero muestra las mismas que
+  tiene el celular, con la foto de quien escribe y agrupadas por app. Lo que
+  se quita en el celular se va también de la PC, y lo que descartas en la PC
+  se descarta en el celular. Si el celular no le dio permiso a Kinlo, el
+  panel lo dice y explica dónde darlo.
+- **Avisos del sistema solo para lo nuevo**: cuando el celular suena o
+  vibra por algo, la PC lo avisa al instante con la Isla y, si la ventana no
+  está al frente, con un aviso del sistema que dice de qué app y de qué
+  celular viene. Nunca avisa dos veces lo mismo, ni siquiera al reconectar.
+- **Nada a la vista sin el celular**: al desconectarse, la lista se vacía y
+  se retiran los avisos que quedaron en el sistema. Al cerrar Kinlo también,
+  y si se cerró de golpe, se retiran al volver a abrirlo. Al reconectar todo
+  vuelve a verse sin volver a sonar.
+- **Responder chats desde la PC**: «RESPONDER» aparece al pasar el mouse por
+  un chat, y un clic en la Isla o en el aviso abre la conversación con el
+  cursor listo. En KDE Plasma se puede responder escribiendo en el propio
+  aviso, y en Windows también.
+- **Sección «Mensajes»**: tus conversaciones a la izquierda y el chat a la
+  derecha, con burbujas que llegan animadas, nombres en los grupos y tu
+  respuesta visible en cuanto sale. ENTER envía y MAYÚS + ENTER baja de
+  línea. Si algo falla, dice qué pasó y te deja intentarlo otra vez.
+- **Mensaje nuevo a cualquier contacto**: buscas en la libreta del celular
+  por nombre o número, sin importar acentos, o escribes un número suelto.
+  Eliges cuál de sus números y por qué app mandarlo; primero aparecen las
+  apps donde ya tienes un chat abierto, y antes de enviar se dice qué va a
+  pasar en el celular.
+- **La Isla cuenta tus envíos**: «ENVIADO», «LISTO EN TU CELULAR» cuando
+  falta tocar enviar allá, o «NO SE PUDO ENVIAR», con el nombre de para
+  quién era.
+
+### Changed
+- **Tablero menos de muestra**: las notificaciones y la sección «Mensajes»
+  ya son reales; solo la música, los accesos rápidos y la Wi-Fi siguen
+  siendo de ejemplo.
+
 ## [0.2.1] - 2026-12-06
 
 En Windows, la PC ya avisa siempre que un celular dejó de reconocerla, en

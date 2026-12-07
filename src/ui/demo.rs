@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Abdiel Chávez
-//! Contenido de muestra del tablero mientras el protocolo no transporta música, notificaciones
-//! ni el estado del celular. Tiene la misma forma que tendrá el real: cuando llegue cada mensaje
-//! del protocolo, su parte de aquí se reemplaza por el dato verdadero y la UI no cambia.
+//! Contenido de muestra del tablero mientras el protocolo no transporta música ni el estado del
+//! celular (las notificaciones y los mensajes ya son reales: `hub`). Tiene la misma forma que
+//! tendrá el real: cuando llegue cada mensaje del protocolo, su parte de aquí se reemplaza por
+//! el dato verdadero y la UI no cambia.
 //!
 //! Los nombres y textos de aquí son *contenido* (lo que mandaría el celular), no textos de la
 //! interfaz: esos siguen en los `.slint`.
@@ -11,12 +12,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use slint::{Color, ComponentHandle, Image, Model, ModelRc, Timer, TimerMode, VecModel};
+use slint::{Color, ComponentHandle, Image, Timer, TimerMode};
 
+use super::island::IslandQueue;
 use super::launcher::Launcher;
 use crate::{
-    ActionId, ActivityKind, AppWindow, DeviceGlance, IslandActivity, NotificationGroup,
-    NotificationItem, NowPlaying, RingerMode,
+    ActionId, ActivityKind, AppWindow, DeviceGlance, IslandActivity, NowPlaying, RingerMode,
 };
 
 /// Mantiene vivos los temporizadores de la muestra.
@@ -24,14 +25,17 @@ pub struct Demo {
     _timers: Vec<Timer>,
 }
 
-pub fn attach(window: &AppWindow, launcher: Rc<Launcher>) -> Demo {
+pub fn attach(
+    window: &AppWindow,
+    launcher: Rc<Launcher>,
+    island: Rc<RefCell<IslandQueue>>,
+) -> Demo {
     let player = Rc::new(RefCell::new(Player::new()));
     player.borrow().publish(window);
     wire_player(window, &player);
 
-    let inbox = Rc::new(Inbox::new(launcher));
-    inbox.publish(window);
-    wire_inbox(window, &inbox);
+    // Archivos recibidos que nadie ha abierto.
+    launcher.set_badge(ActionId::Received, 2);
 
     window.set_glance(DeviceGlance {
         network: "Casa_5G".into(),
@@ -57,7 +61,7 @@ pub fn attach(window: &AppWindow, launcher: Rc<Launcher>) -> Demo {
         }
     });
 
-    let island = island_script(window, ringing_until);
+    let island = island_script(window, ringing_until, island);
 
     Demo {
         _timers: vec![ticker, island],
@@ -215,200 +219,6 @@ fn wire_player(window: &AppWindow, player: &Rc<RefCell<Player>>) {
     });
 }
 
-// ── Notificaciones ─────────────────────────────────────────────────────────────────────────
-
-/// Apps cuyas notificaciones cuentan como mensajes en el lanzador.
-const MESSAGING: [&str; 2] = ["WhatsApp", "Telegram"];
-
-/// Una app con sus notificaciones de muestra: título, texto y minutos desde que llegó.
-struct Seed {
-    app: &'static str,
-    tint: (u8, u8, u8),
-    items: &'static [(&'static str, &'static str, i32)],
-}
-
-const SEED: [Seed; 5] = [
-    Seed {
-        app: "WhatsApp",
-        tint: (0x25, 0xD3, 0x66),
-        items: &[
-            ("Mamá", "¿Vienes a comer el domingo? Hago enchiladas.", 2),
-            (
-                "Equipo Kinlo",
-                "Ana: ya quedó la pantalla de vinculación, ¿la revisas?",
-                14,
-            ),
-            ("Diego", "Te paso el archivo en un rato", 38),
-        ],
-    },
-    Seed {
-        app: "Calendario",
-        tint: (0x4C, 0x8D, 0xFF),
-        items: &[("Revisión de diseño", "Hoy a las 17:00 · Sala 2", 12)],
-    },
-    Seed {
-        app: "Gmail",
-        tint: (0xEA, 0x43, 0x35),
-        items: &[
-            (
-                "Tu pedido va en camino",
-                "Llega mañana entre 10:00 y 14:00.",
-                25,
-            ),
-            (
-                "Estado de cuenta de diciembre",
-                "Ya puedes consultarlo en línea.",
-                130,
-            ),
-        ],
-    },
-    Seed {
-        app: "Telegram",
-        tint: (0x2A, 0xAB, 0xEE),
-        items: &[(
-            "Club de lectura",
-            "Sofía: el viernes comentamos el capítulo 4",
-            64,
-        )],
-    },
-    Seed {
-        app: "Banco",
-        tint: (0x8B, 0x5C, 0xF6),
-        items: &[("Compra aprobada", "$249.00 en Librería Centro", 190)],
-    },
-];
-
-/// Las notificaciones agrupadas por app. Cada grupo guarda su propio modelo de notificaciones
-/// para quitar una sin reconstruir la lista (y sin que la UI pierda qué grupo está abierto).
-struct Inbox {
-    groups: Rc<VecModel<NotificationGroup>>,
-    items: RefCell<Vec<Rc<VecModel<NotificationItem>>>>,
-    launcher: Rc<Launcher>,
-}
-
-impl Inbox {
-    fn new(launcher: Rc<Launcher>) -> Self {
-        let mut next_id = 0;
-        let mut items = Vec::new();
-        let groups: Vec<NotificationGroup> = SEED
-            .iter()
-            .map(|seed| {
-                let model = Rc::new(VecModel::from(
-                    seed.items
-                        .iter()
-                        .map(|&(title, text, minutes)| {
-                            next_id += 1;
-                            NotificationItem {
-                                id: next_id,
-                                title: title.into(),
-                                text: text.into(),
-                                minutes_ago: minutes,
-                            }
-                        })
-                        .collect::<Vec<_>>(),
-                ));
-                items.push(Rc::clone(&model));
-                let (r, g, b) = seed.tint;
-                NotificationGroup {
-                    app: seed.app.into(),
-                    icon: Image::default(),
-                    tint: Color::from_rgb_u8(r, g, b),
-                    items: ModelRc::from(model),
-                }
-            })
-            .collect();
-
-        Self {
-            groups: Rc::new(VecModel::from(groups)),
-            items: RefCell::new(items),
-            launcher,
-        }
-    }
-
-    fn publish(&self, window: &AppWindow) {
-        window.set_notifications(ModelRc::from(Rc::clone(&self.groups)));
-        self.refresh(window);
-    }
-
-    /// Total y los mensajes pendientes del lanzador.
-    fn refresh(&self, window: &AppWindow) {
-        let items = self.items.borrow();
-        let total: usize = items.iter().map(|model| model.row_count()).sum();
-        let messages: usize = self
-            .groups
-            .iter()
-            .zip(items.iter())
-            .filter(|(group, _)| MESSAGING.contains(&group.app.as_str()))
-            .map(|(_, model)| model.row_count())
-            .sum();
-        window.set_notification_total(total as i32);
-        self.launcher.set_badge(ActionId::Messages, messages as i32);
-    }
-
-    fn dismiss_item(&self, group: usize, item: usize) {
-        let empty = {
-            let items = self.items.borrow();
-            let Some(model) = items.get(group) else {
-                return;
-            };
-            if item < model.row_count() {
-                model.remove(item);
-            }
-            model.row_count() == 0
-        };
-        if empty {
-            self.dismiss_group(group);
-        }
-    }
-
-    fn dismiss_group(&self, group: usize) {
-        if group < self.groups.row_count() {
-            self.groups.remove(group);
-            self.items.borrow_mut().remove(group);
-        }
-    }
-
-    fn clear(&self) {
-        self.groups.clear();
-        self.items.borrow_mut().clear();
-    }
-}
-
-fn wire_inbox(window: &AppWindow, inbox: &Rc<Inbox>) {
-    let weak = window.as_weak();
-    let from = Rc::clone(inbox);
-    window.on_dismiss_notification(move |group, item| {
-        let (Ok(group), Ok(item)) = (usize::try_from(group), usize::try_from(item)) else {
-            return;
-        };
-        from.dismiss_item(group, item);
-        if let Some(window) = weak.upgrade() {
-            from.refresh(&window);
-        }
-    });
-    let weak = window.as_weak();
-    let from = Rc::clone(inbox);
-    window.on_dismiss_group(move |group| {
-        let Ok(group) = usize::try_from(group) else {
-            return;
-        };
-        from.dismiss_group(group);
-        if let Some(window) = weak.upgrade() {
-            from.refresh(&window);
-        }
-    });
-    let weak = window.as_weak();
-    let from = Rc::clone(inbox);
-    window.on_clear_notifications(move || {
-        from.clear();
-        if let Some(window) = weak.upgrade() {
-            from.refresh(&window);
-        }
-    });
-    // Archivos recibidos que nadie ha abierto.
-    inbox.launcher.set_badge(ActionId::Received, 2);
-}
-
 // ── Accesos rápidos ────────────────────────────────────────────────────────────────────────
 
 /// Cuánto suena el celular cuando lo buscas.
@@ -451,9 +261,14 @@ fn wire_glance(window: &AppWindow, ringing_until: &Rc<RefCell<Option<Instant>>>)
 /// Cada cuánto se repite la escena de la Isla.
 const SCENE: f32 = 70.0;
 
-/// Lo que pasa de paso en una escena que se repite: llega un mensaje, luego una foto y luego
-/// algo copiado en el celular. Si el celular está sonando, eso va primero.
-fn island_script(window: &AppWindow, ringing_until: Rc<RefCell<Option<Instant>>>) -> Timer {
+/// Lo que pasa de paso en una escena que se repite: llega una foto y luego algo copiado en el
+/// celular. Si el celular está sonando, eso va primero; luego lo real (notificaciones y
+/// mensajes, de `queue`), y la escena solo cuando no hay nada de eso.
+fn island_script(
+    window: &AppWindow,
+    ringing_until: Rc<RefCell<Option<Instant>>>,
+    queue: Rc<RefCell<IslandQueue>>,
+) -> Timer {
     let timer = Timer::default();
     let weak = window.as_weak();
     let start = Instant::now();
@@ -473,6 +288,7 @@ fn island_script(window: &AppWindow, ringing_until: Rc<RefCell<Option<Instant>>>
         };
 
         let t = start.elapsed().as_secs_f32() % SCENE;
+        let real = queue.borrow_mut().current(Instant::now()).cloned();
         let activity = if ringing {
             Some(activity(
                 ActivityKind::Ringing,
@@ -482,7 +298,7 @@ fn island_script(window: &AppWindow, ringing_until: Rc<RefCell<Option<Instant>>>
                 0.0,
             ))
         } else {
-            scene_at(t)
+            real.or_else(|| scene_at(t))
         };
         match activity {
             Some(activity) => {
@@ -505,13 +321,6 @@ fn island_script(window: &AppWindow, ringing_until: Rc<RefCell<Option<Instant>>>
 
 fn scene_at(t: f32) -> Option<IslandActivity> {
     match t {
-        t if (6.0..10.5).contains(&t) => Some(activity(
-            ActivityKind::Notification,
-            "Mamá: ¿Vienes a comer el domingo?",
-            "WhatsApp",
-            (0x25, 0xD3, 0x66),
-            0.0,
-        )),
         t if (22.0..26.6).contains(&t) => Some(activity(
             ActivityKind::Transfer,
             "IMG_2041.jpg",
@@ -544,5 +353,6 @@ fn activity(
         tint: Color::from_rgb_u8(r, g, b),
         // Pasos de 5 %: la UI anima entre ellos y no hace falta mandar cada cuadro.
         progress: (progress * 20.0).round() / 20.0,
+        ..Default::default()
     }
 }
