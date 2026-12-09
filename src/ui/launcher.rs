@@ -156,7 +156,7 @@ impl Entry {
 }
 
 /// Minúsculas y sin acentos, para que «musica» encuentre «Música».
-fn normalize(text: &str) -> String {
+pub(super) fn normalize(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)
         .map(|c| match c {

@@ -10,10 +10,11 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio::time::{Instant, sleep};
 
 use super::connection::Connection;
-use super::session::{self, Control, PresenceGate, SessionEnd, SessionEvent};
+use super::session::{self, Control, Order, PresenceGate, SessionEnd, SessionEvent};
 use super::{Internal, PhoneStatus, SearchHint};
 use crate::discovery::{self, LocalNet};
 use crate::identity::Fingerprint;
+use crate::notify::NotifUpdate;
 use crate::presence::{PresenceBoard, now_window};
 use crate::protocol::message::Welcome;
 use crate::protocol::reason;
@@ -44,6 +45,8 @@ pub enum SupervisorCommand {
     Settings(PhoneSettings),
     /// Una sesión ya abierta por el emparejamiento.
     Adopt(Box<(Connection, Welcome)>),
+    /// Una orden para el celular. Sin sesión se suelta sin respuesta (= sin conexión).
+    Order(Order),
     Stop,
 }
 
@@ -245,6 +248,8 @@ impl Supervisor {
                 self.notify_revoke().await;
                 true
             }
+            // Sin sesión no hay a quién mandarla: soltarla avisa que no hay conexión.
+            SupervisorCommand::Order(_) => false,
             SupervisorCommand::Stop => true,
         }
     }
@@ -445,6 +450,7 @@ impl Supervisor {
                 SessionEvent::Battery(state) => Internal::Battery(key.clone(), Some(state)),
                 SessionEvent::Ble(ble) => Internal::Ble(key.clone(), ble),
                 SessionEvent::Welcome(welcome) => Internal::Welcome(key.clone(), welcome),
+                SessionEvent::Notifications(update) => Internal::Notifications(key.clone(), update),
             };
             let _ = internal.send(message);
         };
@@ -459,6 +465,9 @@ impl Supervisor {
                 command = self.commands.recv() => match command {
                     Some(SupervisorCommand::Settings(settings)) => self.phone.settings = settings,
                     Some(SupervisorCommand::Retry) => {}
+                    Some(SupervisorCommand::Order(order)) => {
+                        let _ = control_tx.send(Control::Order(order)).await;
+                    }
                     Some(SupervisorCommand::Adopt(session)) => {
                         pending = Some(*session);
                         let _ = control_tx.send(Control::Stop).await;
@@ -476,6 +485,11 @@ impl Supervisor {
         let _ = self
             .internal
             .send(Internal::Battery(self.key().to_owned(), None));
+        // Sin sesión no queda ninguna notificación del celular en esta PC.
+        let _ = self.internal.send(Internal::Notifications(
+            self.key().to_owned(),
+            NotifUpdate::Gone,
+        ));
         log::info!("{}: sesión terminada: {end}", self.phone.name);
 
         if let Some(session) = pending {

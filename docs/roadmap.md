@@ -60,7 +60,11 @@ celular físicamente cerca**.
 
 ## Fase 2 — Hub general
 
-- [ ] Notificaciones del celular en la PC, con filtro por app.
+- [x] Notificaciones del celular en la PC: las mismas que tiene el celular,
+      avisos del sistema solo para lo nuevo y nada visible sin sesión.
+- [x] «Mensajes»: responder chats desde la PC y escribir a cualquier contacto
+      por SMS, WhatsApp, Telegram o Signal, eligiendo el canal al enviar.
+- [ ] Filtro de notificaciones por app.
 - [ ] Portapapeles compartido (manual o automático).
 - [ ] Envío de archivos en ambas direcciones.
 - [ ] Batería y estado del celular.
@@ -73,7 +77,8 @@ celular físicamente cerca**.
 
 ## Fase 3 — Extras
 
-- [ ] WhatsApp lite: ver mensajes y responder con la respuesta rápida.
+- [x] WhatsApp lite: ver mensajes y responder con la respuesta rápida (llegó
+      en la fase 2, con «Mensajes»).
 - [ ] "Moods": accesos rápidos a playlists favoritas.
 - [ ] Comandos remotos: bloquear la PC, silenciar.
 - [ ] «Al llegar o irte»: qué hace la PC según estés cerca (bloquearse al

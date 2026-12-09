@@ -23,11 +23,14 @@ use tokio::time::{MissedTickBehavior, interval};
 
 use crate::discovery;
 use crate::identity::{Fingerprint, Identity, IdentityError};
+use crate::notify::NotifUpdate;
 use crate::presence::{self, PresenceBoard};
-use crate::protocol::message::{BatteryState, Welcome};
+use crate::protocol::ORDER_TIMEOUT;
+use crate::protocol::message::{BatteryState, Message, Welcome};
 use crate::store::{self, PairedPhone, PhoneSettings, Phones, StoreError};
 use crate::transport::{ConnectError, Transport};
 use connection::Connection;
+pub use session::{OrderError, OrderResult};
 use supervisor::{Supervisor, SupervisorCommand};
 
 /// Cada cuánto se revisa si cambiaron las redes de esta PC.
@@ -131,9 +134,16 @@ pub enum Event {
     Pairing(PairingStep),
     /// No se pudo guardar algo en disco; la sesión sigue, pero no se recordará.
     StorageFailed,
+    /// Cambiaron las notificaciones de un celular.
+    Notifications(String, NotifUpdate),
+    /// Respondió (o no) la orden que la UI mandó con este número.
+    OrderDone {
+        ticket: u64,
+        result: OrderResult,
+    },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     StartPairing,
     StopPairing,
@@ -141,6 +151,13 @@ pub enum Command {
     SetActive(String),
     Retry(String),
     UpdateSettings(String, PhoneSettings),
+    /// Una orden para un celular. La respuesta llega como [`Event::OrderDone`] con el mismo
+    /// `ticket`, siempre: con el resultado, sin conexión o vencido el plazo.
+    Order {
+        fingerprint: String,
+        message: Message,
+        ticket: u64,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -182,6 +199,8 @@ pub(crate) enum Internal {
     Ble(String, bool),
     Welcome(String, Welcome),
     Endpoint(String, SocketAddr),
+    Notifications(String, NotifUpdate),
+    OrderDone(u64, OrderResult),
     /// El celular desvinculó esta PC.
     Revoked(String),
     PairingCode(String),
@@ -371,6 +390,7 @@ impl Manager {
                 }
             }
             Command::Unpair(fingerprint) => {
+                (self.emit)(Event::Notifications(fingerprint.clone(), NotifUpdate::Gone));
                 if let Some(running) = self.supervisors.remove(&fingerprint) {
                     // El supervisor avisa al celular si puede y termina solo.
                     let _ = running.commands.send(SupervisorCommand::Revoke).await;
@@ -385,6 +405,11 @@ impl Manager {
                 }
             }
             Command::Retry(fingerprint) => self.tell(&fingerprint, SupervisorCommand::Retry).await,
+            Command::Order {
+                fingerprint,
+                message,
+                ticket,
+            } => self.order(&fingerprint, message, ticket).await,
             Command::UpdateSettings(fingerprint, settings) => {
                 if let Some(phone) = self.phones.get_mut(&fingerprint) {
                     phone.settings = settings.clone();
@@ -422,6 +447,12 @@ impl Manager {
                     self.save();
                 }
             }
+            Internal::Notifications(fingerprint, update) => {
+                (self.emit)(Event::Notifications(fingerprint, update));
+            }
+            Internal::OrderDone(ticket, result) => {
+                (self.emit)(Event::OrderDone { ticket, result });
+            }
             Internal::Revoked(fingerprint) => {
                 log::info!("el celular desvinculó esta PC");
                 self.supervisors.remove(&fingerprint);
@@ -436,6 +467,34 @@ impl Manager {
             Internal::PairingFailed => (self.emit)(Event::Pairing(PairingStep::Failed)),
             Internal::PairingDone(paired) => self.adopt(*paired),
         }
+    }
+
+    /// Manda una orden al supervisor del celular y espera su respuesta aparte, sin detener al
+    /// administrador.
+    async fn order(&self, fingerprint: &str, message: Message, ticket: u64) {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let order = session::Order { message, reply };
+        let sent = match self.supervisors.get(fingerprint) {
+            Some(running) => running
+                .commands
+                .send(SupervisorCommand::Order(order))
+                .await
+                .is_ok(),
+            None => false,
+        };
+        let internal = self.internal_tx.clone();
+        if !sent {
+            let _ = internal.send(Internal::OrderDone(ticket, Err(OrderError::Disconnected)));
+            return;
+        }
+        tokio::spawn(async move {
+            let result = match tokio::time::timeout(ORDER_TIMEOUT, answer).await {
+                Ok(Ok(result)) => result,
+                Ok(Err(_)) => Err(OrderError::Disconnected),
+                Err(_) => Err(OrderError::Timeout),
+            };
+            let _ = internal.send(Internal::OrderDone(ticket, result));
+        });
     }
 
     /// Termina un emparejamiento: guarda al celular y le entrega la sesión a su supervisor.

@@ -2705,7 +2705,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kinlo"
-version = "0.2.1"
+version = "0.4.0"
 dependencies = [
  "btleplug",
  "data-encoding",
@@ -2715,6 +2715,7 @@ dependencies = [
  "hmac",
  "if-addrs",
  "log",
+ "png 0.18.1",
  "qrcode",
  "rcgen",
  "rustls",
@@ -2727,6 +2728,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "uuid",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
 ]
 
@@ -4565,6 +4567,7 @@ checksum = "f467a64a49620e41807016dc1d519ba0ebb9d1322f734853059f93b8c3f3d2bd"
 dependencies = [
  "const-field-offset",
  "i-slint-backend-selector",
+ "i-slint-backend-winit",
  "i-slint-core",
  "i-slint-core-macros",
  "i-slint-renderer-femtovg",

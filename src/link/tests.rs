@@ -16,7 +16,10 @@ use super::*;
 use crate::identity::Identity;
 use crate::pairing;
 use crate::protocol::frame::{read_frame, write_frame};
-use crate::protocol::message::{Envelope, Message, PresenceInfo, Proof};
+use crate::protocol::message::{
+    Envelope, Keys, Message, NotifItem, NotifPosted, PresenceInfo, Proof, Reply, ResultBody,
+    SendMessage,
+};
 use crate::protocol::{PROTOCOL_VERSION, reason};
 use crate::transport::tests::{allow, phone_acceptor};
 
@@ -157,8 +160,49 @@ async fn serve<S>(
                 }
             }
             "sys.bye" => return,
+            // Órdenes: una se cumple, otra se rechaza y la última corta la sesión a medias.
+            "notif.reply" => {
+                let done = send(Message::Result(ok_result(None)), Some(envelope.id));
+                let _ = write_frame(&mut tls, &done).await;
+            }
+            "contacts.list" => {
+                let refused = send(
+                    Message::Result(ok_result(Some("no_access"))),
+                    Some(envelope.id),
+                );
+                let _ = write_frame(&mut tls, &refused).await;
+            }
+            "msg.send" => {
+                let posted = send(
+                    Message::NotifPosted(Box::new(NotifPosted {
+                        item: NotifItem {
+                            key: "k".into(),
+                            app: "com.whatsapp".into(),
+                            title: "Ana".into(),
+                            text: "Hola".into(),
+                            age_ms: 0,
+                            conversation: true,
+                            can_reply: true,
+                            avatar: None,
+                            messages: Vec::new(),
+                        },
+                        alert: true,
+                    })),
+                    None,
+                );
+                let _ = write_frame(&mut tls, &posted).await;
+                return;
+            }
             _ => {}
         }
+    }
+}
+
+fn ok_result(error: Option<&str>) -> ResultBody {
+    ResultBody {
+        ok: error.is_none(),
+        error: error.map(str::to_owned),
+        message: None,
     }
 }
 
@@ -225,6 +269,92 @@ async fn pairing_binds_both_fingerprints_and_session_flows() {
     assert!(
         seen.ends_with(&["pair.revoke".to_owned(), "sys.bye".to_owned()]),
         "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn orders_get_their_answer_or_fail_when_the_session_ends() {
+    let pc = Arc::new(Identity::generate().expect("pc"));
+    let secret = [2u8; 16];
+    let phone = FakePhone::start(pc.fingerprint, vec![Script::Pair(secret)]).await;
+    let mut conn = connect(&pc, &phone, false).await;
+    session::greet(&mut conn, &session::our_hello())
+        .await
+        .expect("saludo");
+    session::pair(
+        &mut conn,
+        &secret,
+        pc.fingerprint,
+        phone.identity.fingerprint,
+    )
+    .await
+    .expect("emparejar");
+
+    let (control_tx, mut control_rx) = mpsc::channel(4);
+    let (events_tx, mut events) = mpsc::unbounded_channel();
+    let running = tokio::spawn(async move {
+        session::run(conn, &mut control_rx, None, move |event| {
+            let _ = events_tx.send(event);
+        })
+        .await
+    });
+    let ask = |message: Message| {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        control_tx
+            .try_send(Control::Order(session::Order { message, reply }))
+            .expect("orden");
+        answer
+    };
+
+    let answer = ask(Message::NotifReply(Reply {
+        key: "k".into(),
+        text: "Voy".into(),
+    }));
+    let body = timeout(Duration::from_secs(2), answer)
+        .await
+        .expect("a tiempo")
+        .expect("respuesta")
+        .expect("cumplida");
+    assert_eq!(body["ok"], true);
+
+    let answer = ask(Message::ContactsList);
+    let refused = timeout(Duration::from_secs(2), answer)
+        .await
+        .expect("a tiempo")
+        .expect("respuesta");
+    assert_eq!(refused, Err(OrderError::Refused("no_access".into())));
+
+    // El celular avisa de una notificación nueva y corta: la orden en vuelo no queda colgada.
+    let answer = ask(Message::MsgSend(SendMessage {
+        channel: "sms".into(),
+        to: "+52".into(),
+        text: "Hola".into(),
+        name: None,
+    }));
+    let orphan = timeout(Duration::from_secs(2), answer)
+        .await
+        .expect("a tiempo");
+    assert!(
+        orphan.is_err(),
+        "sin sesión, la orden se suelta: {orphan:?}"
+    );
+    let end = timeout(Duration::from_secs(2), running)
+        .await
+        .expect("terminar")
+        .expect("tarea");
+    assert_eq!(end, SessionEnd::Closed);
+
+    let mut posted = None;
+    while let Ok(event) = events.try_recv() {
+        if let SessionEvent::Notifications(NotifUpdate::Posted { item, alert }) = event {
+            posted = Some((item.title.clone(), alert));
+        }
+    }
+    assert_eq!(posted, Some(("Ana".to_owned(), true)));
+    // Descartar no necesita respuesta para seguir: solo comprobar que el tipo existe.
+    assert_eq!(
+        Message::NotifDismiss(Keys { keys: vec![] }).kind(),
+        "notif.dismiss"
     );
 }
 
