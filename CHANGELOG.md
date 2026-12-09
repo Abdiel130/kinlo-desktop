@@ -7,6 +7,8 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
 Los avisos de Windows ahora están a la altura de los de Linux: muestran la
 foto de quien te escribe, los chats suenan como mensaje y tienen un botón
 para abrir Kinlo además del campo para responder. También se arregla la
