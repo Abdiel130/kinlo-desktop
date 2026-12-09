@@ -7,8 +7,10 @@
 #   ./scripts/check.sh        en tu equipo: perfil `dev`, reusa lo que ya compiló `cargo run`
 #   ./scripts/check.sh --ci   lo que usa CI: perfil `ci`, compila mucho más rápido desde cero
 #
-# Lo único que no cubre en Linux es lo propio de Windows (código con `cfg(windows)`); eso lo
-# revisa CI en su runner de Windows.
+# En Linux también pasa clippy sobre el código de Windows (`cfg(windows)`), sin compilador de
+# Microsoft: solo hace falta `rustup target add x86_64-pc-windows-msvc`. No enlaza ni corre las
+# pruebas de Windows; eso lo hace CI en su runner de Windows. Con --ci se salta este paso, porque
+# CI ya tiene ese runner.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,7 +21,7 @@ case "${1:-}" in
     "") ;;
     --ci) profile=ci profile_args=(--profile ci) ;;
     -h | --help)
-        sed -n '5,11p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '5,13p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
     *)
@@ -47,7 +49,28 @@ step() {
 step "Formato" cargo fmt --check
 step "Clippy" cargo clippy --all-targets --locked "${profile_args[@]}" -- -D warnings
 step "Pruebas" cargo test --locked "${profile_args[@]}"
-step "Scripts de shell" bash -n up-version.sh scripts/check.sh
+
+# Clippy para Windows desde Linux. Solo `ring` compila C: con un compilador y un `lib.exe` de
+# mentira su build pasa, y clippy no necesita enlazar. Usa su propia carpeta de compilación
+# (unos 3 GB) para no pisar la de Linux.
+windows_target=x86_64-pc-windows-msvc
+windows_clippy() {
+    CARGO_TARGET_DIR="${KINLO_WINDOWS_TARGET_DIR:-$HOME/.cache/kinlo-wincheck}" \
+        CC_x86_64_pc_windows_msvc=true \
+        AR_x86_64_pc_windows_msvc="$PWD/scripts/fake-msvc-lib.sh" \
+        cargo clippy --target "$windows_target" --all-targets --locked "${profile_args[@]}" \
+        -- -D warnings
+}
+if [[ $profile == dev && $(uname -s) == Linux ]]; then
+    if ! rustup target list --installed | grep -qx "$windows_target"; then
+        echo
+        echo "✗ Falta el target de Windows para revisar su código: rustup target add $windows_target" >&2
+        exit 1
+    fi
+    step "Clippy para Windows" windows_clippy
+fi
+
+step "Scripts de shell" bash -n up-version.sh scripts/check.sh scripts/fake-msvc-lib.sh
 
 echo
 echo "✓ Todo en orden ($((SECONDS - total_start)) s, perfil $profile)."

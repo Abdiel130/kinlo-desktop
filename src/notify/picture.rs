@@ -79,6 +79,20 @@ impl Picture {
             rgba: rgba.into(),
         })
     }
+
+    /// La imagen como PNG, para quien solo la acepta en un archivo (los avisos de Windows).
+    #[cfg(any(windows, test))]
+    pub fn to_png(&self) -> Result<Vec<u8>, PictureError> {
+        let png = |e: png::EncodingError| PictureError::Png(e.to_string());
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(png)?;
+        writer.write_image_data(&self.rgba).map_err(png)?;
+        writer.finish().map_err(png)?;
+        Ok(out)
+    }
 }
 
 fn to_rgba(buffer: &[u8], color: png::ColorType) -> Option<Vec<u8>> {
@@ -145,6 +159,17 @@ mod tests {
             Picture::from_png(&huge),
             Err(PictureError::TooLarge(300, 1))
         ));
+    }
+
+    #[test]
+    fn png_round_trip_keeps_the_pixels() {
+        let picture = Picture {
+            width: 2,
+            height: 1,
+            rgba: vec![1, 2, 3, 4, 250, 251, 252, 0].into(),
+        };
+        let back = Picture::from_png(&picture.to_png().expect("png")).expect("de vuelta");
+        assert_eq!(back, picture);
     }
 
     #[test]

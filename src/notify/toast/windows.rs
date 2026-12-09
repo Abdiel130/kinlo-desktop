@@ -6,10 +6,14 @@
 //! Kinlo es un solo `.exe` sin instalador, así que se presenta a Windows registrando su nombre
 //! de app en `HKCU\Software\Classes\AppUserModelId`, sin permisos de administrador. Los clics y
 //! las respuestas llegan mientras Kinlo está abierto, que es cuando hay sesión con el celular.
+//!
+//! Windows solo acepta la imagen de un aviso como archivo: las fotos se escriben como PNG en una
+//! carpeta temporal de Kinlo y se borran al retirar el aviso, al perder la sesión y al cerrar.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use windows::Data::Xml::Dom::XmlDocument;
@@ -20,25 +24,28 @@ use windows::UI::Notifications::{
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::{HSTRING, IInspectable, Interface, Ref};
 
-use super::{Backend, OnAction, Toast, ToastAction, ToastId, Words, clip, escape_markup};
+use super::windows_xml::{ACTION_REPLY, REPLY_INPUT, toast_xml};
+use super::{Backend, OnAction, Toast, ToastAction, ToastId, Words};
+use crate::notify::Picture;
 
 /// Con qué nombre conoce Windows a Kinlo.
 const APP_ID: &str = "Kinlo.Desktop";
 const APP_NAME: &str = "Kinlo";
 /// Sin esto, registrar el nombre abriría una consola por un instante.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const MAX_TITLE: usize = 120;
-const MAX_BODY: usize = 600;
-const REPLY_INPUT: &str = "reply";
-const ACTION_REPLY: &str = "reply";
-const ACTION_OPEN: &str = "open";
+
+/// Dónde quedan las imágenes de los avisos a la vista. Está en la carpeta temporal del usuario.
+fn images_dir() -> PathBuf {
+    std::env::temp_dir().join("Kinlo").join("toast-images")
+}
 
 pub struct WindowsToasts {
     notifier: ToastNotifier,
     app_id: HSTRING,
     words: Words,
     on_action: Arc<OnAction>,
-    shown: HashSet<ToastId>,
+    /// Los avisos a la vista y el archivo de su imagen, si tienen.
+    shown: HashMap<ToastId, Option<PathBuf>>,
 }
 
 impl WindowsToasts {
@@ -61,18 +68,28 @@ impl WindowsToasts {
         if let Ok(history) = ToastNotificationManager::History() {
             let _ = history.ClearWithId(&app_id);
         }
+        let _ = std::fs::remove_dir_all(images_dir());
         Some(Self {
             notifier,
             app_id,
             words,
             on_action: Arc::new(on_action),
-            shown: HashSet::new(),
+            shown: HashMap::new(),
         })
     }
 
     fn try_show(&mut self, toast: &Toast) -> windows::core::Result<()> {
+        // Una actualización trae su propia imagen: la anterior ya no hace falta.
+        self.forget(&toast.id);
+        let image = toast.image.as_ref().and_then(write_image);
+        // Se anota ya: si algo falla, su imagen igual se borra al retirarlo.
+        self.shown.insert(toast.id.clone(), image.clone());
         let document = XmlDocument::new()?;
-        document.LoadXml(&HSTRING::from(self.xml(toast)))?;
+        document.LoadXml(&HSTRING::from(toast_xml(
+            toast,
+            &self.words,
+            image.as_deref(),
+        )))?;
         let notification = ToastNotification::CreateToastNotification(&document)?;
         let (tag, group) = tag_of(&toast.id);
         notification.SetTag(&tag)?;
@@ -100,29 +117,21 @@ impl WindowsToasts {
                 Ok(())
             },
         ))?;
-        self.notifier.Show(&notification)?;
-        self.shown.insert(toast.id.clone());
-        Ok(())
+        self.notifier.Show(&notification)
     }
 
-    /// El aviso en el formato de Windows: título, texto, de qué app y celular viene y, si es un
-    /// chat que se responde, un campo para escribir.
-    fn xml(&self, toast: &Toast) -> String {
-        let title = escape_markup(&clip(&toast.title, MAX_TITLE));
-        let body = escape_markup(&clip(&toast.body, MAX_BODY));
-        let origin = escape_markup(&format!("{} · {}", toast.app, toast.phone_name));
-        let actions = if toast.can_reply {
-            format!(
-                r#"<actions><input id="{REPLY_INPUT}" type="text" placeHolderContent="{}"/><action content="{}" arguments="{ACTION_REPLY}" activationType="foreground" hint-inputId="{REPLY_INPUT}"/></actions>"#,
-                escape_markup(&self.words.reply_placeholder),
-                escape_markup(&self.words.send),
-            )
-        } else {
-            String::new()
+    /// Olvida un aviso y borra su imagen si ningún otro aviso a la vista la usa (la foto de un
+    /// mismo contacto se comparte).
+    fn forget(&mut self, id: &ToastId) -> bool {
+        let Some(image) = self.shown.remove(id) else {
+            return false;
         };
-        format!(
-            r#"<toast launch="{ACTION_OPEN}" activationType="foreground"><visual><binding template="ToastGeneric"><text hint-maxLines="1">{title}</text><text>{body}</text><text placement="attribution">{origin}</text></binding></visual>{actions}</toast>"#
-        )
+        if let Some(path) = image
+            && !self.shown.values().flatten().any(|other| *other == path)
+        {
+            let _ = std::fs::remove_file(path);
+        }
+        true
     }
 
     fn remove(&self, id: &ToastId) {
@@ -144,7 +153,7 @@ impl Backend for WindowsToasts {
     }
 
     fn close(&mut self, id: &ToastId) {
-        if self.shown.remove(id) {
+        if self.forget(id) {
             self.remove(id);
         }
     }
@@ -157,7 +166,15 @@ impl Backend for WindowsToasts {
         if let Ok(history) = ToastNotificationManager::History() {
             let _ = history.RemoveGroupWithId(&group, &self.app_id);
         }
-        self.shown.retain(|id| id.phone != phone);
+        let ids: Vec<ToastId> = self
+            .shown
+            .keys()
+            .filter(|id| id.phone == phone)
+            .cloned()
+            .collect();
+        for id in ids {
+            self.forget(&id);
+        }
     }
 
     fn close_all(&mut self) {
@@ -165,6 +182,7 @@ impl Backend for WindowsToasts {
             let _ = history.ClearWithId(&self.app_id);
         }
         self.shown.clear();
+        let _ = std::fs::remove_dir_all(images_dir());
     }
 }
 
@@ -178,6 +196,33 @@ fn tag_of(id: &ToastId) -> (HSTRING, HSTRING) {
         HSTRING::from(format!("{:016x}", hasher.finish())),
         HSTRING::from(group),
     )
+}
+
+/// Escribe la imagen de un aviso como PNG. El nombre sale de su contenido: la misma foto se
+/// escribe una sola vez. Si no se puede, el aviso sale sin imagen.
+fn write_image(picture: &Picture) -> Option<PathBuf> {
+    let mut hasher = DefaultHasher::new();
+    (picture.width, picture.height, &*picture.rgba).hash(&mut hasher);
+    let dir = images_dir();
+    let path = dir.join(format!("{:016x}.png", hasher.finish()));
+    if path.is_file() {
+        return Some(path);
+    }
+    let written = picture
+        .to_png()
+        .map_err(|error| error.to_string())
+        .and_then(|png| {
+            std::fs::create_dir_all(&dir)
+                .and_then(|()| std::fs::write(&path, png))
+                .map_err(|error| error.to_string())
+        });
+    match written {
+        Ok(()) => Some(path),
+        Err(error) => {
+            log::info!("no se pudo preparar la imagen de un aviso: {error}");
+            None
+        }
+    }
 }
 
 /// Le dice a Windows cómo se llama la app que avisa. Es por usuario: no pide administrador.

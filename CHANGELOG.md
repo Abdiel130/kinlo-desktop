@@ -7,6 +7,34 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+Los avisos de Windows ahora están a la altura de los de Linux: muestran la
+foto de quien te escribe, los chats suenan como mensaje y tienen un botón
+para abrir Kinlo además del campo para responder. También se arregla la
+versión de Windows, que no compilaba con las notificaciones nuevas, y la
+revisión local ahora detecta ese tipo de fallas en Windows antes de subir
+un cambio.
+
+### Added
+- **Foto del remitente en los avisos de Windows**: igual que en Linux, el
+  aviso muestra la foto de quien escribe, en círculo en los chats, o el
+  ícono de la app si no hay foto. Las imágenes se borran al quitar el
+  aviso, al desconectarse y al cerrar Kinlo.
+- **Botón «Abrir» en los avisos de Windows**: además del campo para
+  responder con «Enviar», cada aviso trae un botón que lleva a Kinlo.
+- **Revisión de Windows desde Linux**: `./scripts/check.sh` revisa también
+  el código exclusivo de Windows, así que lo que rompería la versión de
+  Windows se ve antes de abrir el PR.
+
+### Changed
+- **Los chats suenan como mensaje en Windows**: usan el sonido de mensajes
+  de Windows en vez del sonido de aviso general, así se distinguen de las
+  demás notificaciones.
+
+### Fixed
+- **Versión de Windows que no compilaba**: las notificaciones nuevas
+  dejaban sin usar en Windows datos que solo aprovechaba Linux, y la
+  compilación de Windows fallaba. Ahora Windows los usa de verdad.
+
 ## [0.3.0] - 2026-12-06
 
 Las notificaciones del tablero ya son las de tu celular, en el momento en

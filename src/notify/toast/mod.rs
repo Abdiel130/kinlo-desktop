@@ -11,6 +11,8 @@
 mod linux;
 #[cfg(windows)]
 mod windows;
+#[cfg(any(windows, test))]
+mod windows_xml;
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -43,6 +45,9 @@ pub struct Toast {
 #[derive(Debug, Clone, Default)]
 pub struct Words {
     pub open: String,
+    /// El botón que despliega el campo para responder (KDE) o abre el chat (GNOME). Windows no
+    /// lo necesita: su aviso ya trae el campo a la vista, con «Enviar» al lado.
+    #[cfg_attr(windows, allow(dead_code))]
     pub reply: String,
     pub reply_placeholder: String,
     pub send: String,
