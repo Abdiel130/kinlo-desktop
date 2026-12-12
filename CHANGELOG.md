@@ -7,6 +7,18 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+La PC ya explica bien cuando no se conecta porque bloqueaste esa red en tu
+celular: te dice que la desbloquees desde Kinlo en el celular o que
+escanees el código para esa sesión. Antes pedía agregar la red, algo que
+el celular ya no necesita.
+
+### Changed
+- **Aviso de red bloqueada**: cuando el celular rechaza la conexión porque
+  bloqueaste esa red para esta PC, el mensaje lo dice tal cual y propone
+  las dos salidas: desbloquearla o escanear el código. Si Kinlo no
+  responde en la red, el aviso ya sugiere revisar que no la hayas
+  bloqueado.
+
 ## [0.2.1] - 2026-12-06
 
 En Windows, la PC ya avisa siempre que un celular dejó de reconocerla, en

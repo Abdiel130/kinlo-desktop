@@ -41,7 +41,7 @@ const ACCEPT_WAIT: Duration = Duration::from_millis(500);
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ConnectError {
     /// El equipo existe pero nadie escucha en ese puerto: Kinlo no está abierto en el celular,
-    /// o el celular cerró su servidor porque la red no está permitida.
+    /// o el celular cerró su servidor porque bloqueaste esa red.
     #[error("conexión rechazada")]
     Refused,
     /// Nadie respondió a tiempo: otro equipo, otra red, aislamiento de clientes o un firewall

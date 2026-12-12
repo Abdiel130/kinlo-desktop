@@ -21,7 +21,7 @@ celular físicamente cerca**.
 | Android | Kotlin + Jetpack Compose |
 | Escritorio | Rust + Slint, un solo ejecutable para Windows y Linux |
 | Roles | Celular = servidor; PC = cliente (sin abrir puertos en la PC) |
-| Presencia | Wi-Fi siempre (SSID/BSSID permitidos); BLE como capa extra si la PC lo tiene |
+| Presencia | Wi-Fi siempre (cualquier red salvo las bloqueadas por PC); BLE como capa extra si la PC lo tiene |
 | Bluetooth | Opcional en todo: emparejar, sincronizar y enviar datos funciona solo con Wi-Fi |
 | Credenciales | El token de Spotify vive solo en el celular |
 | WhatsApp | Solo "lite" por notificaciones; nada de librerías no oficiales |
@@ -45,8 +45,8 @@ celular físicamente cerca**.
 
 - [ ] Emparejamiento por QR con certificados fijados.
 - [ ] Servidor TLS en Android dentro de un servicio en primer plano, con lista de
-      redes Wi-Fi permitidas.
-- [ ] Presencia por Wi-Fi: SSID y BSSID permitidos, con latidos.
+      redes Wi-Fi bloqueadas por PC.
+- [ ] Presencia por Wi-Fi: cualquier red salvo las bloqueadas, con latidos.
 - [ ] Presencia BLE como capa extra cuando la PC tiene Bluetooth.
 - [ ] Descubrimiento: última IP, mDNS, difusión UDP e IP manual.
 - [ ] Login de Spotify (PKCE) en el celular.

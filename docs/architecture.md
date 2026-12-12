@@ -41,8 +41,8 @@ y vive en este repositorio.
   ocupado), solo en su interfaz Wi-Fi, y responde sondeos UDP en el 47820.
 - La **PC solo hace conexiones salientes**. En la PC del trabajo (Windows
   Enterprise) no hay que abrir puertos ni pedir permisos de administrador.
-- El celular solo abre su servidor en una **red Wi-Fi permitida para alguna de
-  sus PCs**, o mientras se escanea un QR.
+- El celular abre su servidor en **cualquier red Wi-Fi que alguna de sus PCs no
+  haya bloqueado**, o mientras se escanea un QR.
 - **Varios dispositivos:** un celular atiende a varias PCs a la vez y una PC
   puede tener varios celulares. En Android la primera pantalla es la lista de
   PCs; en escritorio la interfaz se centra en un celular activo con un selector
@@ -57,17 +57,17 @@ puedes forzarlo por cada PC emparejada.
 
 No necesita Bluetooth. La presencia se demuestra con la propia red:
 
-- Cada PC tiene en el celular su **lista de redes Wi-Fi permitidas** (SSID). La
-  red donde se vinculó se agrega sola; la PC de la oficina solo se conecta en la
-  red de la oficina. Nunca hay una lista global.
-- **Más estricto, opcional:** fijar además el **punto de acceso** (BSSID), por
-  ejemplo el del piso de tu escritorio.
+- Por defecto, si el celular y la PC están en la misma red, se conectan. Cada PC
+  tiene en el celular su **lista de redes bloqueadas** (SSID): ahí no se conecta
+  sola, aunque estén juntos. Nunca hay una lista global.
+- Bloquear una red cierra al momento la sesión abierta en ella. En una red
+  bloqueada solo queda escanear el QR para esa sesión.
 - Leer el nombre del Wi-Fi exige el permiso de **ubicación** (incluida en segundo
-  plano) y la ubicación encendida. Sin él, el celular no puede saber dónde está y
-  solo acepta sesiones abiertas escaneando el QR.
+  plano) y la ubicación encendida. Sin él, una PC sin redes bloqueadas se conecta
+  igual; una PC con redes bloqueadas no, porque no se sabría si es una de ellas.
 - La sesión vive mientras el celular responde a los latidos (`sys.ping`). Si
-  sales de la red o del punto de acceso, la PC pierde la conexión en 30 s como
-  máximo y borra de memoria el estado mostrado.
+  sales de la red, la PC pierde la conexión en 30 s como máximo y borra de
+  memoria el estado mostrado.
 
 ### Modo Bluetooth (capa extra, si la PC tiene Bluetooth)
 
@@ -126,12 +126,12 @@ Funciona solo con Wi-Fi: la PC muestra un QR y el celular lo lee con la cámara.
 
 | Ajuste | Comportamiento |
 |---|---|
-| Automática (por defecto) | En una red permitida, la PC se reconecta sola, sin QR |
+| Automática (por defecto) | En una red no bloqueada, la PC se reconecta sola, sin QR |
 | Pedir QR | Cada sesión exige escanear el código de la PC otra vez |
 
 Con «Pedir QR», el celular no abre su puerto por esa PC: solo lo abre si otra
-PC tiene permitida la red o si hay un QR recién escaneado. La PC lo sabe por el
-último `sys.welcome` y no lo busca: se queda en «pide código» hasta que el
+PC no tiene bloqueada la red o si hay un QR recién escaneado. La PC lo sabe por
+el último `sys.welcome` y no lo busca: se queda en «pide código» hasta que el
 usuario muestre el código o pida reintentar.
 
 ## 6. Escritorio: piezas del binario
@@ -173,7 +173,7 @@ instancia abierta recibe la orden por IPC local.
 | Escaneo del QR | CameraX + ZXing |
 | Spotify | Web API con OAuth PKCE; token en Keystore |
 | Notificaciones / WhatsApp lite | `NotificationListenerService` + `RemoteInput` |
-| Redes permitidas | `ConnectivityManager` + SSID/BSSID del Wi-Fi actual |
+| Redes bloqueadas | `ConnectivityManager` + SSID del Wi-Fi actual |
 
 ## 8. Riesgos abiertos
 
@@ -182,7 +182,7 @@ instancia abierta recibe la orden por IPC local.
   (fase 3), que requiere que esa PC tenga Bluetooth. Si solo se bloquea la
   difusión, la última IP y el barrido de subred lo resuelven.
 - **Bluetooth en la PC del trabajo:** puede no existir o estar bloqueado. En ese
-  caso queda el modo Wi-Fi, idealmente con BSSID.
+  caso queda el modo Wi-Fi.
 - **Spotify Web API:** Spotify ha restringido las apps nuevas en modo
   desarrollo. Hay que verificar qué permite hoy la app ya registrada.
 - **Batería de Android:** un servicio en primer plano conserva la red en Doze,

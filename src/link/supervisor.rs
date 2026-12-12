@@ -28,7 +28,7 @@ const SWEEP_VERIFY_TIMEOUT: Duration = Duration::from_secs(2);
 const PROBE_WAIT: Duration = Duration::from_millis(1200);
 /// Barrido como mucho cada tanto.
 const SWEEP_EVERY: Duration = Duration::from_secs(180);
-/// Si el celular dice que la red no está permitida, no tiene caso insistir seguido.
+/// Si el celular dice que bloqueaste la red, no tiene caso insistir seguido.
 const NOT_ALLOWED_WAIT: Duration = Duration::from_secs(60);
 /// Una sesión que duró esto se considera sana: el siguiente reintento empieza de cero.
 const HEALTHY_SESSION: Duration = Duration::from_secs(60);

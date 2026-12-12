@@ -42,7 +42,7 @@ pub enum SearchHint {
     NotFound,
     /// El equipo de la última dirección existe, pero Kinlo no escucha ahí.
     NotListening,
-    /// El celular dijo que esta red no está permitida para esta PC.
+    /// El celular dijo que esta red está bloqueada para esta PC.
     NetworkNotAllowed,
     /// El celular respondió al sondeo, pero la conexión no pasa: la red o un firewall la
     /// bloquea.
