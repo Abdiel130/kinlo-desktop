@@ -7,17 +7,24 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
-La PC ya explica bien cuando no se conecta porque bloqueaste esa red en tu
-celular: te dice que la desbloquees desde Kinlo en el celular o que
-escanees el código para esa sesión. Antes pedía agregar la red, algo que
-el celular ya no necesita.
+Tu PC ya se conecta sola con tu celular en cualquier Wi-Fi donde estén
+juntos, sin que tengas que permitir cada red en el celular. Si bloqueas una
+red para esta PC, aquí lo verás dicho tal cual, con las dos salidas que
+tienes: desbloquearla desde el celular o escanear el código para esa
+sesión.
 
 ### Changed
+- **Se conecta en cualquier red que compartan**: la PC ya no depende de
+  que el celular tenga permitida la red donde están. Se conecta sola en
+  cualquier Wi-Fi que compartan, salvo en las que hayas bloqueado para
+  esta PC desde Kinlo en el celular.
 - **Aviso de red bloqueada**: cuando el celular rechaza la conexión porque
   bloqueaste esa red para esta PC, el mensaje lo dice tal cual y propone
-  las dos salidas: desbloquearla o escanear el código. Si Kinlo no
-  responde en la red, el aviso ya sugiere revisar que no la hayas
-  bloqueado.
+  las dos salidas: desbloquearla o escanear el código. Antes pedía agregar
+  la red, algo que el celular ya no necesita.
+- **Pista cuando Kinlo no responde**: si el celular está en la red pero
+  Kinlo no escucha, el aviso ahora sugiere revisar que no hayas bloqueado
+  esa red para esta PC, en vez de pedir que esté permitida.
 
 ## [0.4.0] - 2026-12-08
 
