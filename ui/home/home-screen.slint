@@ -46,6 +46,7 @@ export component HomeScreen {
     callback media-previous();
     callback media-like();
     callback media-seek(float);
+    callback media-volume(int);
 
     callback dismiss-notification(string);
     callback dismiss-group(string);
@@ -432,6 +433,9 @@ export component HomeScreen {
         }
         seek(f) => {
             root.media-seek(f);
+        }
+        volume(v) => {
+            root.media-volume(v);
         }
     }
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Abdiel Chávez
-//! Contenido de muestra del tablero mientras el protocolo no transporta música ni el estado del
-//! celular (las notificaciones y los mensajes ya son reales: `hub`). Tiene la misma forma que
-//! tendrá el real: cuando llegue cada mensaje del protocolo, su parte de aquí se reemplaza por
-//! el dato verdadero y la UI no cambia.
+//! Contenido de muestra del tablero mientras el protocolo no transporta el estado del celular
+//! (las notificaciones y los mensajes ya son reales: `hub`; la música también: `player`). Tiene
+//! la misma forma que tendrá el real: cuando llegue cada mensaje del protocolo, su parte de aquí
+//! se reemplaza por el dato verdadero y la UI no cambia.
 //!
 //! Los nombres y textos de aquí son *contenido* (lo que mandaría el celular), no textos de la
 //! interfaz: esos siguen en los `.slint`.
@@ -12,13 +12,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use slint::{Color, ComponentHandle, Image, Timer, TimerMode};
+use slint::{Color, ComponentHandle, Timer, TimerMode};
 
 use super::island::IslandQueue;
 use super::launcher::Launcher;
-use crate::{
-    ActionId, ActivityKind, AppWindow, DeviceGlance, IslandActivity, NowPlaying, RingerMode,
-};
+use crate::{ActionId, ActivityKind, AppWindow, DeviceGlance, IslandActivity, RingerMode};
 
 /// Mantiene vivos los temporizadores de la muestra.
 pub struct Demo {
@@ -30,10 +28,6 @@ pub fn attach(
     launcher: Rc<Launcher>,
     island: Rc<RefCell<IslandQueue>>,
 ) -> Demo {
-    let player = Rc::new(RefCell::new(Player::new()));
-    player.borrow().publish(window);
-    wire_player(window, &player);
-
     // Archivos recibidos que nadie ha abierto.
     launcher.set_badge(ActionId::Received, 2);
 
@@ -48,175 +42,11 @@ pub fn attach(
     let ringing_until = Rc::new(RefCell::new(None::<Instant>));
     wire_glance(window, &ringing_until);
 
-    // Pasa a la siguiente canción cuando termina la actual.
-    let ticker = Timer::default();
-    let weak = window.as_weak();
-    let from = Rc::clone(&player);
-    ticker.start(TimerMode::Repeated, Duration::from_millis(500), move || {
-        let Some(window) = weak.upgrade() else { return };
-        let finished = from.borrow().finished();
-        if finished {
-            from.borrow_mut().skip(1);
-            from.borrow().publish(&window);
-        }
-    });
-
     let island = island_script(window, ringing_until, island);
 
     Demo {
-        _timers: vec![ticker, island],
+        _timers: vec![island],
     }
-}
-
-// ── Música ─────────────────────────────────────────────────────────────────────────────────
-
-struct Track {
-    title: &'static str,
-    artist: &'static str,
-    duration_ms: i32,
-    tint: (u8, u8, u8),
-    tint_2: (u8, u8, u8),
-}
-
-const QUEUE: [Track; 4] = [
-    Track {
-        title: "Luz de neón",
-        artist: "Satélite Norte",
-        duration_ms: 221_000,
-        tint: (0xFF, 0x6B, 0x9A),
-        tint_2: (0x7A, 0x3C, 0xFF),
-    },
-    Track {
-        title: "Marea alta",
-        artist: "Los Faros",
-        duration_ms: 245_000,
-        tint: (0x3F, 0xC1, 0xFF),
-        tint_2: (0x1F, 0x4F, 0xD8),
-    },
-    Track {
-        title: "Domingo lento",
-        artist: "Clara Vidal",
-        duration_ms: 192_000,
-        tint: (0xFF, 0xB5, 0x47),
-        tint_2: (0xFF, 0x5A, 0x36),
-    },
-    Track {
-        title: "Kilómetro cero",
-        artist: "Ruta 9",
-        duration_ms: 178_000,
-        tint: (0x9B, 0xE1, 0x5D),
-        tint_2: (0x00, 0xA8, 0x6B),
-    },
-];
-
-/// Un reproductor de mentiras con su propio reloj, como el que tendrá el celular.
-struct Player {
-    index: usize,
-    playing: bool,
-    /// Posición al momento de `since`.
-    position_ms: i32,
-    since: Instant,
-    liked: [bool; QUEUE.len()],
-}
-
-impl Player {
-    fn new() -> Self {
-        Self {
-            index: 0,
-            playing: true,
-            position_ms: 83_000,
-            since: Instant::now(),
-            liked: [false, true, false, false],
-        }
-    }
-
-    fn track(&self) -> &'static Track {
-        &QUEUE[self.index]
-    }
-
-    /// Posición en este instante.
-    fn position(&self) -> i32 {
-        let running = if self.playing {
-            i32::try_from(self.since.elapsed().as_millis()).unwrap_or(i32::MAX)
-        } else {
-            0
-        };
-        self.position_ms
-            .saturating_add(running)
-            .min(self.track().duration_ms)
-    }
-
-    fn finished(&self) -> bool {
-        self.playing && self.position() >= self.track().duration_ms
-    }
-
-    fn set_position(&mut self, position_ms: i32) {
-        self.position_ms = position_ms;
-        self.since = Instant::now();
-    }
-
-    fn toggle(&mut self) {
-        let now = self.position();
-        self.playing = !self.playing;
-        self.set_position(now);
-    }
-
-    /// Siguiente (1) o anterior (-1). Como en Spotify, «anterior» reinicia la canción si ya
-    /// avanzó unos segundos.
-    fn skip(&mut self, step: i32) {
-        if step < 0 && self.position() > 3_000 {
-            self.set_position(0);
-            return;
-        }
-        let len = QUEUE.len() as i32;
-        self.index = (self.index as i32 + step).rem_euclid(len) as usize;
-        self.playing = true;
-        self.set_position(0);
-    }
-
-    fn publish(&self, window: &AppWindow) {
-        let track = self.track();
-        let (r, g, b) = track.tint;
-        let (r2, g2, b2) = track.tint_2;
-        window.set_now_playing(NowPlaying {
-            active: true,
-            title: track.title.into(),
-            artist: track.artist.into(),
-            art: Image::default(),
-            tint: Color::from_rgb_u8(r, g, b),
-            tint_2: Color::from_rgb_u8(r2, g2, b2),
-            duration_ms: track.duration_ms,
-            position_ms: self.position(),
-            playing: self.playing,
-            liked: self.liked[self.index],
-        });
-    }
-}
-
-fn wire_player(window: &AppWindow, player: &Rc<RefCell<Player>>) {
-    let on = |window: &AppWindow, act: fn(&mut Player)| {
-        let weak = window.as_weak();
-        let player = Rc::clone(player);
-        move || {
-            let Some(window) = weak.upgrade() else { return };
-            act(&mut player.borrow_mut());
-            player.borrow().publish(&window);
-        }
-    };
-    window.on_media_toggle(on(window, Player::toggle));
-    window.on_media_next(on(window, |p| p.skip(1)));
-    window.on_media_previous(on(window, |p| p.skip(-1)));
-    window.on_media_like(on(window, |p| p.liked[p.index] = !p.liked[p.index]));
-
-    let weak = window.as_weak();
-    let player = Rc::clone(player);
-    window.on_media_seek(move |fraction| {
-        let Some(window) = weak.upgrade() else { return };
-        let mut p = player.borrow_mut();
-        let target = (p.track().duration_ms as f32 * fraction.clamp(0.0, 1.0)) as i32;
-        p.set_position(target);
-        p.publish(&window);
-    });
 }
 
 // ── Accesos rápidos ────────────────────────────────────────────────────────────────────────

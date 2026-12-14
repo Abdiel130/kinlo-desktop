@@ -28,8 +28,8 @@ use crate::notify::toast::{Toast, ToastAction, ToastId, Toaster, Words};
 use crate::notify::{AppMeta, Notice, NotifUpdate, Picture};
 use crate::protocol::message::{ContactBook, Delivery, Keys, Message, Reply, SendMessage};
 use crate::{
-    ActionId, ActivityKind, AppWindow, ChannelChoice, ChatBubble, ChatItem, ChatThread, ContactRow,
-    ContactsState, IslandActivity, MessageCenter, NotificationGroup, NotificationItem,
+    ActionId, ActivityKind, Ambient, AppWindow, ChannelChoice, ChatBubble, ChatItem, ChatThread,
+    ContactRow, ContactsState, IslandActivity, MessageCenter, NotificationGroup, NotificationItem,
     NumberChoice, Recipient, SendProblem, SendState, ToastWords,
 };
 
@@ -157,7 +157,6 @@ pub struct Hub {
     echoes: HashMap<String, Vec<(String, Instant)>>,
 
     orders: HashMap<u64, Pending>,
-    next_ticket: u64,
 
     directory: Option<Directory>,
     query: String,
@@ -215,7 +214,6 @@ pub fn attach(
         bubbles: Rc::new(VecModel::default()),
         echoes: HashMap::new(),
         orders: HashMap::new(),
-        next_ticket: 0,
         directory: None,
         query: String::new(),
         hits: Vec::new(),
@@ -251,9 +249,15 @@ pub fn attach(
 fn track_focus(window: &AppWindow, focused: &Rc<Cell<bool>>) {
     use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
     let focused = Rc::clone(focused);
+    let weak = window.as_weak();
     window.window().on_winit_window_event(move |_, event| {
         if let WindowEvent::Focused(now) = event {
             focused.set(*now);
+            // Sin el foco, lo que se mueve sin parar se queda quieto y la ventana deja de
+            // redibujarse en cada cuadro (ver `Ambient` en pulse.slint).
+            if let Some(window) = weak.upgrade() {
+                window.global::<Ambient>().set_awake(*now);
+            }
         }
         EventResult::Propagate
     });
@@ -1065,8 +1069,7 @@ impl Hub {
     // ── Órdenes ──────────────────────────────────────────────────────────────────────────
 
     fn order(&mut self, phone: &str, message: Message, pending: Pending) {
-        self.next_ticket += 1;
-        let ticket = self.next_ticket;
+        let ticket = super::next_ticket();
         self.orders.insert(ticket, pending);
         match &self.link {
             Some(link) => link.send(Command::Order {

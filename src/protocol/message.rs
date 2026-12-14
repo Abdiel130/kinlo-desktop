@@ -224,6 +224,55 @@ pub struct Delivery {
     pub delivery: String,
 }
 
+// ── Música ──────────────────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MediaTrack {
+    pub title: String,
+    pub artists: Vec<String>,
+    pub album: String,
+    pub duration_ms: u64,
+    /// Id de la portada que llegó en `media.cover`.
+    pub cover: Option<String>,
+}
+
+/// `media.state`: la foto completa de lo que suena en el celular.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MediaState {
+    pub active: bool,
+    pub app: Option<String>,
+    pub app_name: Option<String>,
+    pub track: Option<MediaTrack>,
+    pub position_ms: u64,
+    pub is_playing: bool,
+    pub volume: u8,
+    pub can_seek: bool,
+    pub can_next: bool,
+    pub can_previous: bool,
+    pub can_like: bool,
+    pub is_liked: Option<bool>,
+}
+
+/// `media.cover`: una portada en JPEG (base64).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaCover {
+    pub id: String,
+    pub image: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Seek {
+    pub position_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Volume {
+    pub percent: u8,
+}
+
 /// Mensajes que esta PC entiende o envía.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
@@ -246,6 +295,16 @@ pub enum Message {
     NotifReply(Reply),
     ContactsList,
     MsgSend(SendMessage),
+    MediaState(Box<MediaState>),
+    MediaCover(MediaCover),
+    MediaPlay,
+    MediaPause,
+    MediaNext,
+    MediaPrevious,
+    MediaSeek(Seek),
+    MediaVolume(Volume),
+    MediaLike,
+    MediaUnlike,
     /// Un tipo que esta versión no conoce: se ignora o se responde `unknown_type`.
     Unknown(String),
 }
@@ -272,6 +331,16 @@ impl Message {
             Self::NotifReply(_) => "notif.reply",
             Self::ContactsList => "contacts.list",
             Self::MsgSend(_) => "msg.send",
+            Self::MediaState(_) => "media.state",
+            Self::MediaCover(_) => "media.cover",
+            Self::MediaPlay => "media.play",
+            Self::MediaPause => "media.pause",
+            Self::MediaNext => "media.next",
+            Self::MediaPrevious => "media.previous",
+            Self::MediaSeek(_) => "media.seek",
+            Self::MediaVolume(_) => "media.volume",
+            Self::MediaLike => "media.like",
+            Self::MediaUnlike => "media.unlike",
             Self::Unknown(kind) => kind,
         }
     }
@@ -297,9 +366,21 @@ impl Message {
             Self::NotifApp(body) => to_value(body),
             Self::NotifReply(body) => to_value(body),
             Self::MsgSend(body) => to_value(body),
-            Self::Ping | Self::Pong | Self::PairRevoke | Self::ContactsList | Self::Unknown(_) => {
-                empty_body()
-            }
+            Self::MediaState(body) => to_value(body),
+            Self::MediaCover(body) => to_value(body),
+            Self::MediaSeek(body) => to_value(body),
+            Self::MediaVolume(body) => to_value(body),
+            Self::Ping
+            | Self::Pong
+            | Self::PairRevoke
+            | Self::ContactsList
+            | Self::MediaPlay
+            | Self::MediaPause
+            | Self::MediaNext
+            | Self::MediaPrevious
+            | Self::MediaLike
+            | Self::MediaUnlike
+            | Self::Unknown(_) => empty_body(),
         };
         Envelope {
             id,
@@ -332,6 +413,16 @@ impl Message {
             "notif.reply" => Self::NotifReply(from_value(body)?),
             "contacts.list" => Self::ContactsList,
             "msg.send" => Self::MsgSend(from_value(body)?),
+            "media.state" => Self::MediaState(Box::new(from_value(body)?)),
+            "media.cover" => Self::MediaCover(from_value(body)?),
+            "media.play" => Self::MediaPlay,
+            "media.pause" => Self::MediaPause,
+            "media.next" => Self::MediaNext,
+            "media.previous" => Self::MediaPrevious,
+            "media.seek" => Self::MediaSeek(from_value(body)?),
+            "media.volume" => Self::MediaVolume(from_value(body)?),
+            "media.like" => Self::MediaLike,
+            "media.unlike" => Self::MediaUnlike,
             other => Self::Unknown(other.to_owned()),
         })
     }
@@ -403,11 +494,46 @@ mod tests {
     #[test]
     fn unknown_types_are_kept_not_rejected() {
         let envelope: Envelope =
-            serde_json::from_str(r#"{"id":9,"type":"media.state","body":{"x":1}}"#).expect("sobre");
+            serde_json::from_str(r#"{"id":9,"type":"media.queue","body":{"x":1}}"#).expect("sobre");
         assert_eq!(
             Message::parse(&envelope).expect("mensaje"),
-            Message::Unknown("media.state".into())
+            Message::Unknown("media.queue".into())
         );
+    }
+
+    #[test]
+    fn media_state_tolerates_missing_fields() {
+        let envelope: Envelope = serde_json::from_str(
+            r#"{"id":5,"type":"media.state","body":{"active":true,"app":"com.spotify.music","track":{"title":"Luz","artists":["A"],"durationMs":221000,"cover":"ab12"},"positionMs":83000,"isPlaying":true,"volume":60,"canSeek":true}}"#,
+        )
+        .expect("sobre");
+        let Message::MediaState(state) = Message::parse(&envelope).expect("mensaje") else {
+            panic!("debía ser media.state");
+        };
+        let track = state.track.expect("canción");
+        assert_eq!(track.cover.as_deref(), Some("ab12"));
+        assert_eq!(track.album, "");
+        assert!(state.can_seek && !state.can_next && !state.can_like);
+        assert_eq!(state.is_liked, None);
+
+        let idle: Envelope =
+            serde_json::from_str(r#"{"id":6,"type":"media.state","body":{"active":false}}"#)
+                .expect("sobre");
+        let Message::MediaState(state) = Message::parse(&idle).expect("mensaje") else {
+            panic!("debía ser media.state");
+        };
+        assert!(!state.active && state.track.is_none());
+    }
+
+    #[test]
+    fn media_orders_travel_with_camel_case_bodies() {
+        let seek = Message::MediaSeek(Seek { position_ms: 1200 });
+        assert_eq!(
+            serde_json::to_value(seek.envelope(4, None)).expect("json"),
+            serde_json::json!({"id":4,"type":"media.seek","body":{"positionMs":1200}})
+        );
+        let next = serde_json::to_value(Message::MediaNext.envelope(5, None)).expect("json");
+        assert_eq!(next["body"], serde_json::json!({}));
     }
 
     #[test]

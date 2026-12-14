@@ -19,6 +19,8 @@ if-addrs = "0.15.0"
 log = "0.4.35"
 # Íconos y fotos que manda el celular (PNG de 64 px).
 png = "0.18.1"
+# Portadas de la música (JPEG de hasta 256 px). Ya entra al binario con Slint: no suma peso.
+zune-jpeg = "0.5"
 qrcode = { version = "0.14", default-features = false }
 rcgen = "0.14.7"
 rustls = { version = "0.23.47", default-features = false, features = ["ring", "std"] }

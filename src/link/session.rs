@@ -11,6 +11,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
 use super::connection::{Connection, ReadEnd};
 use crate::identity::Fingerprint;
+use crate::media::{Artwork, MediaUpdate};
 use crate::notify::{AppMeta, Notice, NotifUpdate};
 use crate::pairing;
 use crate::presence::{PresenceBoard, now_window};
@@ -72,6 +73,7 @@ pub enum SessionEvent {
     /// El celular mandó otro `sys.welcome` (llave de presencia renovada, ajustes…).
     Welcome(Welcome),
     Notifications(NotifUpdate),
+    Media(MediaUpdate),
 }
 
 /// Por qué una orden al celular no se cumplió.
@@ -264,6 +266,16 @@ pub async fn run(
                     Message::Result(_) => {
                         if let Some(reply) = envelope.re.and_then(|re| pending.remove(&re)) {
                             let _ = reply.send(order_result(envelope.body));
+                        }
+                    }
+                    // La música, ya decodificada (la portada con sus colores) para la UI. Una
+                    // portada dañada se descarta sin cortar la sesión.
+                    Message::MediaState(state) => {
+                        emit(SessionEvent::Media(MediaUpdate::state(*state)));
+                    }
+                    Message::MediaCover(cover) => {
+                        if let Some(art) = Artwork::from_protocol(cover) {
+                            emit(SessionEvent::Media(MediaUpdate::Cover(Box::new(art))));
                         }
                     }
                     other => {

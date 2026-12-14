@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Abdiel Chávez
 //
 // Reproductor flotante: lo que suena en el celular, siempre a la mano abajo del tablero. Se tiñe
-// con el color de la portada, el tiempo avanza solo entre un aviso del celular y el siguiente, y
-// la barra se arrastra para moverse en la canción.
+// con los colores de la portada, el tiempo avanza solo entre un aviso del celular y el siguiente
+// (Rust lo mueve una vez por segundo, nada se redibuja por cuadro), la barra se arrastra para
+// moverse en la canción y el volumen es el del celular.
 
 import { Theme, Type, Space, Motion } from "../theme.slint";
 import { NowPlaying } from "../types.slint";
@@ -17,6 +18,20 @@ component Artwork {
     in property <NowPlaying> track;
     width: 64px;
     height: 64px;
+
+    // Una portada nueva entra con un fundido sobre el degradado de sus colores.
+    private property <image> art: root.track.art;
+    private property <bool> fresh;
+    changed art => {
+        root.fresh = true;
+    }
+    Timer {
+        interval: 16ms;
+        running: root.fresh;
+        triggered => {
+            root.fresh = false;
+        }
+    }
 
     Rectangle {
         border-radius: 15px;
@@ -38,6 +53,8 @@ component Artwork {
             width: parent.width;
             height: parent.height;
             image-fit: cover;
+            opacity: root.fresh ? 0 : 1;
+            animate opacity { duration: root.fresh ? 0 : Motion.medium; }
         }
 
         // Barras de música en la esquina mientras suena.
@@ -65,13 +82,15 @@ component Artwork {
 component Scrubber {
     in property <float> progress;
     in property <color> tint;
+    // La app deja moverse en la canción (una transmisión en vivo no).
+    in property <bool> enabled: true;
     // Fracción mientras se arrastra; -1 si no.
-    out property <float> preview: touch.pressed ? clamp(touch.mouse-x / root.width, 0, 1) : -1;
+    out property <float> preview: touch.pressed && root.enabled ? clamp(touch.mouse-x / root.width, 0, 1) : -1;
     callback seek(float);
 
     height: 14px;
 
-    private property <bool> hot: touch.has-hover || touch.pressed;
+    private property <bool> hot: root.enabled && (touch.has-hover || touch.pressed);
     private property <float> shown-progress: root.preview >= 0 ? root.preview : root.progress;
 
     track := Rectangle {
@@ -90,6 +109,11 @@ component Scrubber {
             border-radius: parent.border-radius;
             background: root.hot ? root.tint : Theme.text-hi;
             animate background { duration: Motion.short; }
+            // El avance llega a saltos de un segundo: se suaviza un instante, salvo al arrastrar.
+            animate width {
+                duration: root.preview >= 0 ? 0 : Motion.short;
+                easing: ease-out;
+            }
         }
     }
 
@@ -107,13 +131,146 @@ component Scrubber {
             duration: Motion.short;
             easing: cubic-bezier(0.34, 1.36, 0.5, 1);
         }
+        animate x {
+            duration: root.preview >= 0 ? 0 : Motion.short;
+            easing: ease-out;
+        }
     }
 
     touch := TouchArea {
+        enabled: root.enabled;
         mouse-cursor: pointer;
         pointer-event(event) => {
             if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
                 root.seek(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+    }
+}
+
+// Volumen del celular: la bocina dice cuánto suena y un clic la silencia; al acercarse se abre
+// una barra para arrastrar, y la rueda del mouse lo sube o baja de cinco en cinco.
+component Volume {
+    in property <int> volume;
+    in property <color> tint;
+    callback changed-volume(int);
+
+    // Mientras se arrastra manda lo que se ve aquí, no lo que llega del celular: así la barra no
+    // regresa a un valor viejo a medio gesto.
+    private property <bool> dragging: slide.pressed;
+    private property <int> dragged;
+    private property <int> shown: root.dragging ? root.dragged : root.volume;
+    // Lo que sonaba antes de silenciar, para volver ahí.
+    private property <int> before: 50;
+    private property <bool> open: zone.has-hover || root.dragging;
+
+    width: root.open ? 40px + 86px : 40px;
+    height: 40px;
+    animate width {
+        duration: root.open ? Motion.short : Motion.medium;
+        easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+    }
+
+    function set(value: int) {
+        root.changed-volume(clamp(value, 0, 100));
+    }
+
+    // La rueda funciona en todo el control, abierto o no. Envuelve a la bocina y al riel: así
+    // pasar de uno a otro no cierra la barra.
+    zone := TouchArea {
+        scroll-event(event) => {
+            if event.delta-y == 0 {
+                return reject;
+            }
+            root.set(root.volume + (event.delta-y > 0 ? 5 : -5));
+            accept
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            IconButton {
+                icon: root.shown == 0 ? @image-url("../icons/volume-mute.svg") : root.shown < 50 ? @image-url("../icons/volume-low.svg") : @image-url("../icons/volume.svg");
+                size: 40px;
+                icon-size: 19px;
+                tint: Theme.text-hi;
+                clicked => {
+                    if root.volume > 0 {
+                        root.before = root.volume;
+                        root.set(0);
+                    } else {
+                        root.set(max(root.before, 10));
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 86px;
+                opacity: root.open ? 1 : 0;
+                animate opacity { duration: Motion.short; }
+
+                // El riel ocupa casi todo; el margen deja aire antes del corazón.
+                rail := Rectangle {
+                    x: 4px;
+                    width: parent.width - 12px;
+                    y: (parent.height - self.height) / 2;
+                    height: slide.has-hover || root.dragging ? 6px : 4px;
+                    border-radius: self.height / 2;
+                    background: Theme.text-lo.with-alpha(0.3);
+                    animate height {
+                        duration: Motion.short;
+                        easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+                    }
+
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * root.shown / 100;
+                        border-radius: parent.border-radius;
+                        background: root.tint;
+                        animate width {
+                            duration: root.dragging ? 0 : Motion.short;
+                            easing: ease-out;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    x: rail.x + rail.width * root.shown / 100 - self.width / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: slide.has-hover || root.dragging ? 12px : 0;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: Theme.text-hi;
+                    drop-shadow-blur: 6px;
+                    drop-shadow-color: #00000040;
+                    animate width {
+                        duration: Motion.short;
+                        easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+                    }
+                    animate x {
+                        duration: root.dragging ? 0 : Motion.short;
+                        easing: ease-out;
+                    }
+                }
+
+                slide := TouchArea {
+                    enabled: root.open;
+                    mouse-cursor: pointer;
+                    function at(x: length) -> int {
+                        round(clamp((x - rail.x) / rail.width, 0, 1) * 100)
+                    }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                            root.dragged = self.at(self.mouse-x);
+                            root.set(root.dragged);
+                        }
+                    }
+                    moved => {
+                        if self.pressed {
+                            root.dragged = self.at(self.mouse-x);
+                            root.set(root.dragged);
+                        }
+                    }
+                }
             }
         }
     }
@@ -198,17 +355,19 @@ export component NowPlayingBar {
     callback previous();
     callback like();
     callback seek(float);
+    callback volume(int);
 
-    // Instante en que llegó la posición: desde ahí, el tiempo corre solo mientras suena.
-    private property <duration> anchor;
-    init => {
-        root.anchor = animation-tick();
-    }
-    changed track => {
-        root.anchor = animation-tick();
-    }
-    private property <float> elapsed: clamp(root.track.position-ms + (root.track.playing ? (animation-tick() - root.anchor) / 1ms : 0), 0, root.track.duration-ms);
+    // Rust ya manda la posición al día: aquí no se cuenta el tiempo por cuadro.
+    private property <float> elapsed: root.track.duration-ms > 0 ? clamp(root.track.position-ms, 0, root.track.duration-ms) : max(root.track.position-ms, 0);
     private property <float> progress: root.track.duration-ms > 0 ? root.elapsed / root.track.duration-ms : 0;
+
+    // Los colores de la portada pasan a los de la siguiente sin saltos.
+    private property <color> tint: root.track.tint;
+    private property <color> tint-2: root.track.tint-2;
+    animate tint, tint-2 {
+        duration: Motion.morph;
+        easing: ease-in-out;
+    }
 
     // Al cambiar de canción, el título entra de nuevo deslizándose.
     private property <string> title: root.track.title;
@@ -242,14 +401,21 @@ export component NowPlayingBar {
             border-color: Theme.hairline;
             drop-shadow-blur: 44px;
             drop-shadow-offset-y: 16px;
-            drop-shadow-color: Theme.dark ? root.track.tint.with-alpha(0.16) : Theme.shadow;
+            drop-shadow-color: Theme.dark ? root.tint.with-alpha(0.18) : Theme.shadow;
             clip: true;
-            animate drop-shadow-color { duration: Motion.medium; }
 
-            // El color de la portada se derrama desde la izquierda.
+            // Los colores de la portada se derraman desde la izquierda: el principal junto a
+            // ella y el segundo detrás, hasta fundirse con la superficie.
             Rectangle {
-                background: @linear-gradient(90deg, root.track.tint.with-alpha(Theme.dark ? 0.16 : 0.12) 0%, root.track.tint.with-alpha(0) 55%);
-                animate background { duration: Motion.medium; }
+                background: @linear-gradient(90deg, root.tint.with-alpha(Theme.dark ? 0.26 : 0.18) 0%, root.tint-2.with-alpha(Theme.dark ? 0.12 : 0.08) 42%, root.tint-2.with-alpha(0) 78%);
+            }
+            // Un brillo del color principal desde arriba, como luz que cae sobre la portada.
+            Rectangle {
+                background: @radial-gradient(circle, root.tint.with-alpha(Theme.dark ? 0.14 : 0.08) 0%, root.tint.with-alpha(0) 100%);
+                width: 260px;
+                height: 260px;
+                x: -90px;
+                y: -150px;
             }
 
             Lip {
@@ -315,13 +481,15 @@ export component NowPlayingBar {
                         scrubber := Scrubber {
                             horizontal-stretch: 1;
                             progress: root.progress;
-                            tint: root.track.tint;
+                            tint: root.tint;
+                            enabled: root.track.can-seek;
                             seek(f) => {
                                 root.seek(f);
                             }
                         }
                         Label {
-                            text: Format.clock(root.track.duration-ms);
+                            // Una transmisión en vivo no tiene final que mostrar.
+                            text: root.track.duration-ms > 0 ? Format.clock(root.track.duration-ms) : "";
                             font-size: 10px;
                             min-width: 30px;
                             horizontal-alignment: right;
@@ -337,6 +505,7 @@ export component NowPlayingBar {
                         alignment: center;
                         IconButton {
                             icon: @image-url("../icons/previous.svg");
+                            enabled: root.track.can-previous;
                             size: 40px;
                             icon-size: 18px;
                             tint: Theme.text-hi;
@@ -361,6 +530,7 @@ export component NowPlayingBar {
                         alignment: center;
                         IconButton {
                             icon: @image-url("../icons/next.svg");
+                            enabled: root.track.can-next;
                             size: 40px;
                             icon-size: 18px;
                             tint: Theme.text-hi;
@@ -374,9 +544,20 @@ export component NowPlayingBar {
                     }
                     VerticalLayout {
                         alignment: center;
+                        Volume {
+                            volume: root.track.volume;
+                            tint: root.tint;
+                            changed-volume(v) => {
+                                root.volume(v);
+                            }
+                        }
+                    }
+                    // Solo si la app del celular acepta «me gusta» desde fuera.
+                    if root.track.can-like: VerticalLayout {
+                        alignment: center;
                         Heart {
                             liked: root.track.liked;
-                            tint: root.track.tint;
+                            tint: root.tint;
                             clicked => {
                                 root.like();
                             }

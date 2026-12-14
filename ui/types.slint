@@ -106,8 +106,8 @@ export struct LicenseItem {
 }
 
 // ── Tablero ────────────────────────────────────────────────────────────────────────────────
-// Todo lo que sigue lo llena Rust. Mientras el protocolo no lo transporta, `ui::demo` pone
-// contenido de muestra con la misma forma que tendrá el real.
+// Todo lo que sigue lo llena Rust. Lo que el protocolo aún no transporta lo pone `ui::demo`
+// con la misma forma que tendrá el real.
 
 // Lo que suena en el celular.
 export struct NowPlaying {
@@ -115,15 +115,24 @@ export struct NowPlaying {
     active: bool,
     title: string,
     artist: string,
+    album: string,
     // Portada; vacía mientras no llega, y entonces se pinta un degradado con `tint` y `tint-2`.
     art: image,
-    // Color de la portada: tiñe el reproductor, el corazón y las barras de la Isla.
+    // Colores de la portada: tiñen el reproductor, el corazón y las barras de la Isla.
     tint: color,
     tint-2: color,
+    // 0 si no se conoce (una transmisión en vivo).
     duration-ms: int,
-    // Posición en el momento en que Rust mandó este valor; la UI avanza sola mientras suena.
+    // Dónde va la canción. Rust la avanza una vez por segundo mientras suena y hay sesión.
     position-ms: int,
     playing: bool,
+    // Volumen de música del celular, de 0 a 100.
+    volume: int,
+    can-seek: bool,
+    can-next: bool,
+    can-previous: bool,
+    // La app acepta «me gusta» desde fuera; si no, el corazón no se muestra.
+    can-like: bool,
     liked: bool,
 }
 

@@ -23,6 +23,7 @@ use tokio::time::{MissedTickBehavior, interval};
 
 use crate::discovery;
 use crate::identity::{Fingerprint, Identity, IdentityError};
+use crate::media::MediaUpdate;
 use crate::notify::NotifUpdate;
 use crate::presence::{self, PresenceBoard};
 use crate::protocol::ORDER_TIMEOUT;
@@ -136,6 +137,8 @@ pub enum Event {
     StorageFailed,
     /// Cambiaron las notificaciones de un celular.
     Notifications(String, NotifUpdate),
+    /// Cambió la música de un celular.
+    Media(String, MediaUpdate),
     /// Respondió (o no) la orden que la UI mandó con este número.
     OrderDone {
         ticket: u64,
@@ -200,6 +203,7 @@ pub(crate) enum Internal {
     Welcome(String, Welcome),
     Endpoint(String, SocketAddr),
     Notifications(String, NotifUpdate),
+    Media(String, MediaUpdate),
     OrderDone(u64, OrderResult),
     /// El celular desvinculó esta PC.
     Revoked(String),
@@ -391,6 +395,7 @@ impl Manager {
             }
             Command::Unpair(fingerprint) => {
                 (self.emit)(Event::Notifications(fingerprint.clone(), NotifUpdate::Gone));
+                (self.emit)(Event::Media(fingerprint.clone(), MediaUpdate::Gone));
                 if let Some(running) = self.supervisors.remove(&fingerprint) {
                     // El supervisor avisa al celular si puede y termina solo.
                     let _ = running.commands.send(SupervisorCommand::Revoke).await;
@@ -449,6 +454,9 @@ impl Manager {
             }
             Internal::Notifications(fingerprint, update) => {
                 (self.emit)(Event::Notifications(fingerprint, update));
+            }
+            Internal::Media(fingerprint, update) => {
+                (self.emit)(Event::Media(fingerprint, update));
             }
             Internal::OrderDone(ticket, result) => {
                 (self.emit)(Event::OrderDone { ticket, result });

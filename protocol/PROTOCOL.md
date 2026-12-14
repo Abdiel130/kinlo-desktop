@@ -244,15 +244,63 @@ Errores comunes: `unknown_type`, `bad_request`, `bad_proof`, `not_paired`,
 |---|---|---|
 | `battery.state` | cel → PC | `{ percent, charging }` |
 
-### Música (Spotify, fase 1)
+### Música
+
+La música es un tema de estado (`media`). El celular la lee de la sesión de
+medios de Android, así que funciona con cualquier app que esté sonando (Spotify,
+YouTube Music, un podcast…), sin cuentas ni internet. Como las notificaciones,
+el celular solo la escucha mientras hay alguna PC conectada y no programa
+temporizadores: cada cambio llega cuando Android lo avisa.
 
 | Tipo | Dirección | Body |
 |---|---|---|
-| `media.state` | cel → PC | `{ track: { uri, title, artists[], album, coverUrl, durationMs }, positionMs, isPlaying, isLiked, volume, device }` |
-| `media.play` / `media.pause` / `media.next` / `media.previous` | PC → cel | `{}` |
-| `media.seek` | PC → cel | `{ positionMs }` |
-| `media.volume` | PC → cel | `{ percent }` |
-| `media.like` / `media.unlike` | PC → cel | `{ uri? }` (sin `uri` = canción actual) |
+| `media.state` | cel → PC | La foto completa (ver abajo) |
+| `media.cover` | cel → PC | `{ id, image }`: una portada, antes del `media.state` que la usa |
+| `media.play` / `media.pause` / `media.next` / `media.previous` | PC → cel | `{}` → `{}` |
+| `media.seek` | PC → cel | `{ positionMs }` → `{}` |
+| `media.volume` | PC → cel | `{ percent }` → `{}` |
+| `media.like` / `media.unlike` | PC → cel | `{ uri? }` (sin `uri` = canción actual) → `{}` |
+
+```json
+{ "active": true, "app": "com.spotify.music", "appName": "Spotify",
+  "track": { "title": "Luz de neón", "artists": ["Satélite Norte"],
+             "album": "Norte", "durationMs": 221000, "cover": "9f2c41d0" },
+  "positionMs": 83000, "isPlaying": true, "volume": 60,
+  "canSeek": true, "canNext": true, "canPrevious": true,
+  "canLike": false, "isLiked": null }
+```
+
+| Campo | Descripción |
+|---|---|
+| `active` | Hay algo cargado en el celular. `false`: no hay música y el resto se omite |
+| `app` / `appName` | La app que suena |
+| `track.cover` | Opcional: id de la portada que llegó en `media.cover`. Sin él, la canción no trae portada |
+| `track.durationMs` | `0` si no se conoce (una transmisión en vivo) |
+| `positionMs` | Posición medida por el celular **al mandar** el mensaje |
+| `volume` | Volumen de música del celular, de 0 a 100 (el del dispositivo, o el de la bocina si la app transmite a otra) |
+| `canSeek`, `canNext`, `canPrevious` | Lo que la app deja hacer ahora |
+| `canLike` | La app acepta «me gusta» desde fuera. Hoy solo las que lo publican en su sesión de medios |
+| `isLiked` | `null` o ausente si no se sabe |
+
+- **El tiempo no viaja cada segundo.** `media.state` sale solo cuando cambia
+  algo (canción, pausa, salto, volumen). La PC avanza la posición con su reloj
+  mientras `isPlaying` sea verdadero, y deja de avanzarla al perder la sesión.
+- **Portadas.** `media.cover` lleva un JPEG de hasta 256 px en base64. `id` es
+  un resumen corto de la imagen: el celular la manda una sola vez por sesión
+  y la PC guarda solo la última. Lo demás de la canción se repite en cada
+  `media.state` porque pesa poco.
+- **Órdenes.** El resultado de la orden solo dice si el celular se la pasó a
+  la app; el efecto se ve en el `media.state` siguiente. Errores:
+  `not_found` (ya no hay nada sonando), `unavailable` (la app no permite esa
+  acción) y `no_access` (falta el permiso de notificaciones en el celular).
+- **Al perder la sesión** la PC borra la música de la memoria y esconde el
+  reproductor.
+
+Spotify más adelante (fase 1 del roadmap) suma lo que la sesión de medios no
+tiene, con estas órdenes:
+
+| Tipo | Dirección | Body |
+|---|---|---|
 | `media.playlists` | PC → cel | `{ offset, limit }` → `{ items[], total }` |
 | `media.playContext` | PC → cel | `{ uri }` |
 | `media.queue` | PC → cel | `{}` → `{ items[] }` |
@@ -264,7 +312,10 @@ Las portadas viajan como URL del CDN de Spotify.
 
 El alcance es el de un control remoto, como el de Spotify en el auto: reproducir,
 elegir playlist, ver y llenar la cola, buscar y dar «me gusta». No hay mensajes
-para crear ni editar playlists: eso se hace en la app de Spotify.
+para crear ni editar playlists: eso se hace en la app de Spotify. La única
+excepción planeada es agregar la canción actual a una playlist existente, con
+los demás mensajes del reproductor completo (propuesta en
+[full-player.md](../docs/full-player.md); se documenta aquí al implementarla).
 
 ### Notificaciones (fase 2)
 

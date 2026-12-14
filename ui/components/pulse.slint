@@ -5,9 +5,20 @@
 
 import { Theme, Motion } from "../theme.slint";
 
+// El reloj de todo lo que se mueve sin parar (el Latido, las barras de música, el celular
+// sonando). Leer `animation-tick()` obliga a redibujar la ventana en cada cuadro, así que nadie
+// lo lee directo: pasa por aquí. Cuando Kinlo no tiene el foco (otra ventana encima, minimizada)
+// Rust apaga `awake`, el reloj se detiene en una pose quieta y la ventana deja de redibujarse
+// hasta que vuelves a ella.
+export global Ambient {
+    in-out property <bool> awake: true;
+    // Milisegundos que corren solo mientras `awake`; en reposo vale 0.
+    out property <float> now: awake ? animation-tick() / 1ms : 0;
+}
+
 export global Pulse {
-    // Milisegundos dentro del ciclo actual.
-    out property <float> t: Math.mod(animation-tick() / 1ms, Motion.beat-period / 1ms);
+    // Milisegundos dentro del ciclo actual. En reposo queda al final del ciclo: punto quieto.
+    out property <float> t: Ambient.awake ? Math.mod(Ambient.now, Motion.beat-period / 1ms) : Motion.beat-period / 1ms - 1;
     // Avance del ciclo, de 0 a 1.
     out property <float> phase: t / (Motion.beat-period / 1ms);
     // Fuerza del latido, de 0 a 1: un golpe y uno más suave 200 ms después (lub-dub).

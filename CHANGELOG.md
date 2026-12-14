@@ -7,6 +7,39 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+El reproductor del tablero ya muestra la música real de tu celular, de
+cualquier app: título, artista, portada y el tiempo exacto. Lo controlas
+desde la PC (pausar, saltar, moverte en la canción y el volumen del
+celular), y lo que hagas en el celular se ve aquí al momento. Además,
+Kinlo gasta menos: deja de redibujarse cuando no lo estás viendo.
+
+### Added
+- **Música real del celular**: el reproductor deja de ser de muestra y
+  enseña lo que suena en el celular, sea Spotify, YouTube Music o un
+  podcast. Si pausas o cambias de canción en el celular, la PC lo refleja
+  al instante; al perder la conexión el reproductor se esconde y deja de
+  contar el tiempo.
+- **Volumen del celular desde la PC**: una bocina junto a los controles
+  silencia con un clic, abre su barra al acercar el mouse y responde a la
+  rueda. Es el volumen del celular de verdad, y si lo mueves allá también
+  cambia aquí.
+- **Colores de la portada**: el reproductor toma los dos colores
+  principales de cada portada para su degradado, y al cambiar de canción
+  pasa a los nuevos con una transición suave mientras la portada entra con
+  un fundido.
+
+### Changed
+- **Controles que respetan a la app**: anterior, siguiente y la barra de
+  avance se apagan cuando la app del celular no los permite, como en una
+  transmisión en vivo. El corazón de «me gusta» solo aparece con las apps
+  que lo aceptan desde fuera; con Spotify llegará con su integración.
+- **Animaciones que descansan**: el latido, las barras de música y el aviso
+  del celular sonando se quedan quietos cuando Kinlo no tiene el foco, y la
+  ventana deja de redibujarse sin parar. Vuelven a moverse en cuanto
+  regresas a ella.
+- **El tiempo de la canción cuesta menos**: avanza una vez por segundo y
+  solo mientras suena, en lugar de recalcularse en cada cuadro.
+
 ## [0.4.0] - 2026-12-08
 
 Los avisos de Windows ahora están a la altura de los de Linux: muestran la

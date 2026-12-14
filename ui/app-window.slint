@@ -4,6 +4,7 @@
 // Ventana de Kinlo. La Isla vive aquí, por encima de todas las pantallas, y es la única que pasa
 // de una a otra: al vincular, crece hasta cubrir la ventana y de ella sale el tablero.
 
+import { Ambient } from "components/pulse.slint";
 import "fonts/Geist-Regular.ttf";
 import "fonts/Geist-Medium.ttf";
 import "fonts/Geist-SemiBold.ttf";
@@ -22,7 +23,7 @@ import { StatusText } from "home/status-text.slint";
 import { SplashScreen } from "splash-screen.slint";
 import { AboutScreen, AboutButton } from "about-screen.slint";
 
-export { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, Theme, NowPlaying, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ActionCatalog, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient, MessageCenter, ToastWords }
+export { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, Theme, NowPlaying, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ActionCatalog, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient, MessageCenter, ToastWords, Ambient }
 
 export component AppWindow inherits Window {
     title: @tr("Kinlo");
@@ -71,6 +72,7 @@ export component AppWindow inherits Window {
     callback media-previous();
     callback media-like();
     callback media-seek(float);
+    callback media-volume(int);
     callback dismiss-notification(string);
     callback dismiss-group(string);
     callback clear-notifications();
@@ -236,6 +238,9 @@ export component AppWindow inherits Window {
         }
         media-seek(f) => {
             root.media-seek(f);
+        }
+        media-volume(v) => {
+            root.media-volume(v);
         }
         dismiss-notification(key) => {
             root.dismiss-notification(key);

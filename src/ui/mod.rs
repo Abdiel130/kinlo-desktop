@@ -10,8 +10,9 @@ mod hub;
 mod island;
 mod keyed;
 mod launcher;
+mod player;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -36,12 +37,28 @@ pub struct Controller {
     _link: Option<LinkHandle>,
     _demo: demo::Demo,
     _hub: Rc<RefCell<hub::Hub>>,
+    _player: Rc<RefCell<player::Player>>,
 }
 
 impl Drop for Controller {
     fn drop(&mut self) {
         hub::release();
+        player::release();
     }
+}
+
+thread_local! {
+    static TICKETS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Número para una orden al celular. Uno solo para toda la UI: así cada respuesta llega a quien
+/// la pidió (el hub o el reproductor).
+fn next_ticket() -> u64 {
+    TICKETS.with(|tickets| {
+        let next = tickets.get() + 1;
+        tickets.set(next);
+        next
+    })
 }
 
 pub fn attach(window: &AppWindow) -> Controller {
@@ -55,6 +72,7 @@ pub fn attach(window: &AppWindow) -> Controller {
     let launcher = launcher::Launcher::attach(window);
     let island = Rc::new(RefCell::new(island::IslandQueue::default()));
     let hub = hub::attach(window, Rc::clone(&launcher), Rc::clone(&island));
+    let player = player::attach(window);
     let demo = demo::attach(window, launcher, island);
     window.set_code_seconds_left(pairing::CODE_LIFETIME_SECS);
 
@@ -81,6 +99,7 @@ pub fn attach(window: &AppWindow) -> Controller {
         }
         wire_callbacks(window, link);
         hub.borrow_mut().set_link(link.clone());
+        player.borrow_mut().set_link(link.clone());
     }
 
     let countdown = Timer::default();
@@ -100,6 +119,7 @@ pub fn attach(window: &AppWindow) -> Controller {
         _link: link,
         _demo: demo,
         _hub: hub,
+        _player: player,
     }
 }
 
@@ -267,8 +287,14 @@ fn apply(window: &AppWindow, event: Event) {
         Event::Notifications(phone, update) => {
             hub::with_hub(|hub| hub.on_notifications(&phone, update));
         }
+        Event::Media(phone, update) => {
+            player::with_player(|player| player.on_media(&phone, update));
+        }
         Event::OrderDone { ticket, result } => {
-            hub::with_hub(|hub| hub.order_done(ticket, result));
+            let mine = player::with_player(|player| player.order_done(ticket, &result));
+            if mine != Some(true) {
+                hub::with_hub(|hub| hub.order_done(ticket, result));
+            }
         }
     }
 }
@@ -318,6 +344,7 @@ fn apply_phones(window: &AppWindow, phones: Vec<PhoneView>, active: Option<Strin
     let empty = phones.is_empty();
     let active_fp = phones.get(index).map(|p| p.fingerprint.clone());
     hub::with_hub(|hub| hub.set_phones(&phones, active_fp.as_deref()));
+    player::with_player(|player| player.set_phones(&phones, active_fp.as_deref()));
     let items: Vec<PhoneItem> = phones.into_iter().map(item).collect();
     window.set_phones(ModelRc::from(Rc::new(VecModel::from(items))));
     window.set_active(index as i32);

@@ -5,6 +5,7 @@
 // el Latido: la música tiene su propio ritmo y no es presencia.
 
 import { Theme } from "../theme.slint";
+import { Ambient } from "pulse.slint";
 
 export component Equalizer {
     in property <bool> playing;
@@ -18,8 +19,9 @@ export component Equalizer {
         duration: 420ms;
         easing: cubic-bezier(0.2, 0.9, 0.1, 1);
     }
-    // El reloj solo corre mientras hay energía: en pausa no se redibuja nada.
-    private property <float> t: root.energy > 0 ? animation-tick() / 1ms : 0;
+    // El reloj solo corre mientras hay energía y Kinlo está a la vista: en pausa, o con la
+    // ventana en segundo plano, las barras se quedan quietas y no se redibuja nada.
+    private property <float> t: root.energy > 0 ? Ambient.now : 0;
 
     width: root.bar * 3 + root.gap * 2;
     height: 14px;

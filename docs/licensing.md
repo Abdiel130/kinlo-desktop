@@ -165,10 +165,17 @@ Kinlo cae en las reglas más estrictas, las de apps de streaming.
 
 **Alcance decidido:** Kinlo es un control remoto, como el de Spotify en el
 auto: reproducir, elegir qué playlist suena, ver y llenar la cola, buscar y dar
-«me gusta» (solo a «Tus me gusta»). No crea ni edita playlists; para eso está
-la app de Spotify. Todo esto lo ofrece la Web API pública con permisos de
-usuario normales, y quedarse ahí mantiene a Kinlo lejos de «reemplazar» a
-Spotify.
+«me gusta» (solo a «Tus me gusta»). La única edición es **agregar la canción
+actual a una playlist existente** desde el reproductor completo (decidido el
+2026-12-13; pide `playlist-modify-public` y `playlist-modify-private`). No crea,
+renombra, reordena ni quita canciones de playlists; para eso está la app de
+Spotify. Todo esto lo ofrece la Web API pública con permisos de usuario
+normales, y quedarse ahí mantiene a Kinlo lejos de «reemplazar» a Spotify.
+
+**Letras (planeado):** el celular las busca en LRCLIB, una base comunitaria y
+gratuita; las letras tienen derechos de autor de terceros. Antes de publicar
+hay que revisar sus condiciones, mostrar la fuente y decidir si va encendido
+de inicio. Detalle en [full-player.md](full-player.md).
 
 **Riesgos abiertos:**
 
