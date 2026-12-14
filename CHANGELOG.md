@@ -7,6 +7,8 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
 Tu PC ya se conecta sola con tu celular en cualquier Wi-Fi donde estén
 juntos, sin que tengas que permitir cada red en el celular. Si bloqueas una
 red para esta PC, aquí lo verás dicho tal cual, con las dos salidas que
