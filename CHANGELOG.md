@@ -34,9 +34,10 @@ Kinlo gasta menos: deja de redibujarse cuando no lo estás viendo.
   transmisión en vivo. El corazón de «me gusta» solo aparece con las apps
   que lo aceptan desde fuera; con Spotify llegará con su integración.
 - **Animaciones que descansan**: el latido, las barras de música y el aviso
-  del celular sonando se quedan quietos cuando Kinlo no tiene el foco, y la
-  ventana deja de redibujarse sin parar. Vuelven a moverse en cuanto
-  regresas a ella.
+  del celular sonando siguen moviéndose mientras Kinlo se ve, aunque estés
+  en otra ventana. Al minimizarlo, o si otra ventana lo tapa por completo,
+  se quedan quietos y la ventana deja de redibujarse hasta que vuelve a
+  verse.
 - **El tiempo de la canción cuesta menos**: avanza una vez por segundo y
   solo mientras suena, en lugar de recalcularse en cada cuadro.
 

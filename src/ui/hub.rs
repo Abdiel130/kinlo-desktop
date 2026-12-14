@@ -250,13 +250,24 @@ fn track_focus(window: &AppWindow, focused: &Rc<Cell<bool>>) {
     use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
     let focused = Rc::clone(focused);
     let weak = window.as_weak();
-    window.window().on_winit_window_event(move |_, event| {
-        if let WindowEvent::Focused(now) = event {
-            focused.set(*now);
-            // Sin el foco, lo que se mueve sin parar se queda quieto y la ventana deja de
-            // redibujarse en cada cuadro (ver `Ambient` en pulse.slint).
-            if let Some(window) = weak.upgrade() {
-                window.global::<Ambient>().set_awake(*now);
+    // Tapada por completo por otras ventanas (solo X11 y macOS lo avisan).
+    let occluded = Cell::new(false);
+    window.window().on_winit_window_event(move |shown, event| {
+        match event {
+            WindowEvent::Focused(now) => focused.set(*now),
+            WindowEvent::Occluded(now) => occluded.set(*now),
+            // Al minimizar, Windows la deja en 0x0.
+            WindowEvent::Resized(_) => {}
+            _ => return EventResult::Propagate,
+        }
+        // Lo que se mueve sin parar solo corre mientras la ventana se ve, tenga o no el foco:
+        // minimizada o tapada, se queda quieto y deja de redibujarse (ver `Ambient`).
+        let size = shown.size();
+        let hidden = occluded.get() || shown.is_minimized() || size.width == 0 || size.height == 0;
+        if let Some(window) = weak.upgrade() {
+            let ambient = window.global::<Ambient>();
+            if ambient.get_awake() == hidden {
+                ambient.set_awake(!hidden);
             }
         }
         EventResult::Propagate

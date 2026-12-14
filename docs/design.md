@@ -118,9 +118,10 @@ archivo.
 - Nada se mueve sin motivo: cada animación cuenta un cambio de estado.
 - **Lo que se mueve sin parar descansa cuando no lo ves.** El Latido, las
   barras de música y el celular sonando comparten un solo reloj (`Ambient`
-  en escritorio). Cuando Kinlo no tiene el foco, ese reloj se detiene en una
-  pose quieta (el punto en reposo, las barras de pie) y la ventana deja de
-  redibujarse en cada cuadro; al volver, todo sigue latiendo.
+  en escritorio). Mientras la ventana se ve, aunque otra tenga el foco, todo
+  sigue moviéndose. Minimizada o tapada por completo, ese reloj se detiene
+  en una pose quieta (el punto en reposo, las barras de pie) y la ventana
+  deja de redibujarse; al volver a verse, todo sigue latiendo.
 
 ## 6. Interacción
 

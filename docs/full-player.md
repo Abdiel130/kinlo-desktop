@@ -102,7 +102,14 @@ playlist agregar). Si algo pide explorar, lleva a la sección de Spotify.
 - **Sin letra.** Una línea clara: «No encontramos la letra de esta canción».
   Instrumentales marcadas como tales dicen «Instrumental».
 - **Recordado.** Si estaba activo, queda activo para la siguiente canción y la
-  siguiente vez que se abra el reproductor.
+  siguiente vez que se abra el reproductor. Recordar es solo una preferencia:
+  no descarga nada mientras el panel no esté a la vista.
+- **Solo bajo demanda.** La letra se pide, descarga y manda **solo mientras el
+  panel de letra está en pantalla**. Con el reproductor cerrado o el modo
+  letra apagado, el celular no la busca, no la descarga y no la manda, aunque
+  cambie la canción. Sin adelantar la de la siguiente canción. Si la canción
+  cambia con el panel abierto, se pide la nueva en ese momento; si se cierra a
+  media petición, se cancela y la respuesta tardía se descarta.
 - **Cualquier app.** Funciona con lo que suene, sin Spotify: la búsqueda usa
   título, artista, álbum y duración de la sesión de medios.
 
@@ -167,8 +174,11 @@ desde la PC; ecualizador del celular.
    no existe: ni componentes de Slint cargados (`if`), ni temporizadores, ni
    peticiones extra al celular. Lo único que sigue corriendo es lo que ya
    corre hoy para el flotante.
-2. **Pedir, no empujar.** Lo pesado (letra, portada grande, cola) se pide al
-   abrir y se suelta al cerrar. El celular no hace nada por adelantado.
+2. **Pedir, no empujar.** Lo pesado (letra, portada grande, cola) solo existe
+   mientras se ve: la PC lo pide cuando su panel aparece y lo suelta cuando
+   desaparece. El celular nunca lo manda por su cuenta ni lo adelanta: ni en
+   `media.state`, ni al conectar, ni al cambiar de canción. La letra, en
+   particular, solo se pide con el panel de letra visible (§4).
 3. **Nada por cuadro.** Igual que el flotante: el tiempo avanza con un
    temporizador que despierta justo cuando cambia algo visible (el segundo o
    la línea de la letra), nunca a 60 Hz.
@@ -212,6 +222,8 @@ desde la PC; ecualizador del celular.
 | `LyricsCache` | datos | Caché en disco pequeña (LRU, unas 200 canciones, solo texto) para no repetir la petición |
 | `MediaExtras` | datos | Lee lo que ya trae la sesión: acciones de la app (con su ícono rasterizado una sola vez por app, cacheado como las portadas), aleatorio, repetir, velocidad, cola y salida |
 
+- El `LyricsResolver` solo se ejecuta al responder `media.lyrics`; nada en el
+  celular lo dispara por su cuenta (ni un cambio de canción ni la conexión).
 - La letra se manda **en crudo** (texto LRC o simple): el escritorio la
   interpreta. Así el celular no gasta en procesarla.
 - Sin temporizadores nuevos en el celular: todo responde a una orden de la PC
@@ -225,7 +237,7 @@ Se documenta en `PROTOCOL.md` **antes** de implementarlo. Lo nuevo:
 
 | Tipo | Dirección | Body |
 |---|---|---|
-| `media.lyrics` | PC → cel | `{}` (canción actual) → `{ kind: "synced" \| "plain" \| "instrumental" \| "none", text?, source? }` |
+| `media.lyrics` | PC → cel | `{}` (canción actual) → `{ kind: "synced" \| "plain" \| "instrumental" \| "none", text?, source? }`. Solo con el panel de letra visible; el celular nunca la empuja |
 | `media.cover` | PC → cel | Pedido nuevo: `{ id, size: "large" }` → JPEG de hasta 640 px, solo con el completo abierto |
 | `media.queue` | PC → cel | Ya existe para Spotify; sin Spotify responde con la cola de la sesión de medios |
 | `media.skipTo` | PC → cel | `{ queueId }` |
@@ -246,8 +258,8 @@ Campos nuevos en `media.state` (pesan poco y solo cambian con la app):
 |---|---|---|
 | PC, CPU | Lo de hoy | Un temporizador que despierta por segundo o por línea, nunca por cuadro |
 | PC, memoria | Lo de hoy | Portada grande (una sola, se suelta al cerrar), letra en texto, 3 canciones de la cola |
-| Red local | Lo de hoy | Una portada grande, una letra por canción y la cola al abrir |
-| Celular, CPU y red | Lo de hoy | Una petición de letra por canción (en caché después), una portada de 640 px por canción |
+| Red local | Lo de hoy | Una portada grande y la cola al abrir; la letra solo con su panel visible |
+| Celular, CPU y red | Lo de hoy | Una portada de 640 px por canción; una petición de letra por canción **solo con el panel de letra visible** (en caché después) |
 
 La meta: **con el reproductor completo cerrado, el consumo es idéntico al de
 hoy**, y abierto no hay trabajo continuo nuevo en el celular.

@@ -75,7 +75,8 @@ funciona con cualquier app. Plan completo en [full-player.md](full-player.md).
 - [ ] Acciones rápidas de cualquier app: las propias de la app, aleatorio,
       repetir, saltos de 15/30 s, velocidad, temporizador para pausar,
       copiar, abrir en el celular, salida de audio y atajos de teclado.
-- [ ] Modo letra con seguimiento en la columna izquierda: LRCLIB desde el
+- [ ] Modo letra con seguimiento en la columna izquierda, solo bajo demanda
+      (nada se descarga sin el panel abierto): LRCLIB desde el
       celular; si no está sincronizada, avance proporcional.
 - [ ] Investigar Musixmatch como respaldo de letras sincronizadas: plan sin
       costo, términos y atribución.

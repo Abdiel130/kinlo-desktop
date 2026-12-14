@@ -19,8 +19,8 @@ export component Equalizer {
         duration: 420ms;
         easing: cubic-bezier(0.2, 0.9, 0.1, 1);
     }
-    // El reloj solo corre mientras hay energía y Kinlo está a la vista: en pausa, o con la
-    // ventana en segundo plano, las barras se quedan quietas y no se redibuja nada.
+    // El reloj solo corre mientras hay energía y Kinlo se ve: en pausa, o con la ventana
+    // minimizada, las barras se quedan quietas y no se redibuja nada.
     private property <float> t: root.energy > 0 ? Ambient.now : 0;
 
     width: root.bar * 3 + root.gap * 2;
