@@ -211,14 +211,37 @@ está a un clic o a una tecla.
 |---|---|
 | Cerca | Compacta: punto que late, nombre y «CERCA» |
 | Algo suena | Se estira para dejar entrar barras de música del color de la portada |
-| Llega una notificación | Extendida: ícono de la app en su color, app y texto |
+| Llega una notificación | Extendida: la foto de quien escribe (o el ícono de la app) con un anillo del color de la app, app y texto. Varias se cuentan por turnos; otra del mismo chat reemplaza a la que se ve |
+| Sale un mensaje desde la PC | Extendida: «ENVIADO · WHATSAPP» y para quién; si quedó listo en el celular, «LISTO EN TU CELULAR»; si falló, en coral |
 | Llega un archivo | Extendida: nombre y un anillo que se llena; al terminar, «RECIBIDO» |
 | Algo copiado en el celular | Extendida: lo copiado |
 | Buscando el celular | Extendida: «Sonando en…» mientras suena |
 
-Un clic en la Isla lleva a donde se atiende lo que cuenta (los mensajes, los
-recibidos, el portapapeles).
+Un clic en la Isla lleva a donde se atiende lo que cuenta: un chat se abre con
+el cursor listo para responder; también los recibidos y el portapapeles.
 
-Por ahora el contenido del tablero es de muestra (`src/ui/demo.rs`), salvo los
-celulares, su estado y su batería, que son reales.
+- **Notificaciones reales.** Son las mismas del celular, con la foto de quien
+  escribe. Lo que se quita en el celular se va con la misma animación que lo
+  que se descarta aquí. Un chat muestra «RESPONDER» al pasar el mouse y abre
+  «Mensajes». Sin sesión, la lista se vacía; sin permiso en el celular, lo dice
+  y explica dónde darlo.
+- **Avisos del sistema.** Solo lo nuevo que el celular avisó y solo con la
+  ventana en segundo plano. Dicen de qué app y de qué celular vienen; en KDE se
+  responden en el propio aviso y en los demás «Responder» abre el chat.
+
+**Mensajes** es una acción como las demás, con dos columnas:
+
+| Zona | Qué hay |
+|---|---|
+| Izquierda | Las conversaciones con notificación en el celular: cara (foto o ícono) con la app mordiendo la esquina, nombre, hace cuánto y la última línea. La abierta lleva una línea del color de su app que crece con resorte. El `+` empieza un mensaje nuevo. |
+| Derecha, chat | Encabezado con la cara y la app; globos que suben al llegar (los propios, papel sobre tinta; los de un grupo, con el nombre en el color de la app; lo enviado desde aquí, un poco más tenue hasta que el chat lo muestra) y el campo para responder. ENTER envía; el botón se enciende cuando hay texto y late mientras sale. |
+| Derecha, mensaje nuevo | «Para»: busca en la libreta del celular por nombre o número (sin acentos, con flechas y ENTER) o escribe un número suelto. Elegido el contacto, sus números y «Enviar por»: fichas con el ícono de cada app, primero las de un chat ya abierto. Una línea dice antes de enviar qué va a pasar en el celular. |
+
+Lo que se manda **directo** (SMS o un chat abierto) no toca el celular. Si no,
+la app se abre en el celular con el mensaje listo y basta tocar enviar: Android
+no deja mandar por otra app sin ese toque.
+
+Por ahora la música, los accesos rápidos y la Wi-Fi del tablero son de muestra
+(`src/ui/demo.rs`). Los celulares, su estado, su batería, las notificaciones y
+los mensajes son reales.
 

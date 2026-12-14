@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Las palabras de los avisos del sistema (Linux y Windows). Rust las lee al arrancar: así todo
+// texto visible sigue viviendo en Slint.
+
+export global ToastWords {
+    out property <string> open: @tr("Abrir");
+    out property <string> reply: @tr("Responder");
+    out property <string> reply-placeholder: @tr("Escribe una respuesta…");
+    out property <string> send: @tr("Enviar");
+}

@@ -16,6 +16,7 @@ import { Hero } from "hero.slint";
 import { ActionGrid, CommandBar, TileRect } from "launcher.slint";
 import { NowPlayingBar } from "now-playing.slint";
 import { ActionPage } from "action-page.slint";
+import { MessageCenter } from "messages-page.slint";
 
 export component HomeScreen {
     in property <bool> shown;
@@ -24,6 +25,8 @@ export component HomeScreen {
     in property <NowPlaying> now-playing;
     in property <[NotificationGroup]> notifications;
     in property <int> notification-total;
+    // El celular no da permiso de leer sus notificaciones.
+    in property <bool> notifications-blocked;
     in property <DeviceGlance> glance;
     in property <[ActionTile]> action-tiles;
     // Las acciones que coinciden con la búsqueda, en el orden de la cuadrícula.
@@ -44,8 +47,8 @@ export component HomeScreen {
     callback media-like();
     callback media-seek(float);
 
-    callback dismiss-notification(int, int);
-    callback dismiss-group(int);
+    callback dismiss-notification(string);
+    callback dismiss-group(string);
     callback clear-notifications();
 
     callback cycle-ringer();
@@ -54,6 +57,13 @@ export component HomeScreen {
     callback toggle-clipboard();
 
     callback search-actions(string);
+
+    // Abre un chat en «Mensajes», con el cursor listo para responder.
+    public function open-chat(key: string) {
+        MessageCenter.open-chat(key);
+        MessageCenter.focus-reply += 1;
+        root.open(ActionId.messages);
+    }
 
     // Abre una acción como si se hubiera elegido su mosaico (desde la Isla, por ejemplo).
     public function open(id: ActionId) {
@@ -215,13 +225,17 @@ export component HomeScreen {
                     groups: root.notifications;
                     total: root.notification-total;
                     linked: root.linked;
+                    no-access: root.notifications-blocked;
                     opacity: root.linked ? 1 : 0.5;
                     animate opacity { duration: Motion.medium; }
-                    dismiss-item(group, item) => {
-                        root.dismiss-notification(group, item);
+                    dismiss-item(key) => {
+                        root.dismiss-notification(key);
                     }
-                    dismiss-group(group) => {
-                        root.dismiss-group(group);
+                    dismiss-group(app) => {
+                        root.dismiss-group(app);
+                    }
+                    open-chat(key) => {
+                        root.open-chat(key);
                     }
                     clear-all => {
                         root.clear-notifications();
@@ -375,6 +389,7 @@ export component HomeScreen {
             height: page.height;
             def: root.page-def;
             phone: root.phone;
+            linked: root.linked;
             shown: page.settled;
             back => {
                 root.close-page();

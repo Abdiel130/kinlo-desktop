@@ -1,6 +1,6 @@
 [package]
 name = "kinlo"
-version = "0.2.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Hub de escritorio de Kinlo: controla tu celular Android desde la PC, solo en red local y con el celular cerca."
@@ -17,6 +17,8 @@ futures-util = "0.3.34"
 hmac = "0.13.0"
 if-addrs = "0.15.0"
 log = "0.4.35"
+# Íconos y fotos que manda el celular (PNG de 64 px).
+png = "0.18.1"
 qrcode = { version = "0.14", default-features = false }
 rcgen = "0.14.7"
 rustls = { version = "0.23.47", default-features = false, features = ["ring", "std"] }
@@ -32,6 +34,9 @@ slint = { version = "1", default-features = false, features = [
     "renderer-software",
     "accessibility",
     "compat-1-2",
+    # Saber si la ventana tiene el foco (para no avisar en el sistema lo que ya se ve) y traerla
+    # al frente desde un aviso. Es API inestable: revisarla al subir Slint.
+    "unstable-winit-030",
 ] }
 thiserror = "2"
 tokio = { version = "1.54.1", features = ["rt", "net", "time", "io-util", "sync", "macros"] }
@@ -75,6 +80,14 @@ tokio = { version = "1.54.1", features = ["rt", "net", "time", "io-util", "sync"
 # Para que una conexión rechazada falle al instante en Windows (ver `transport`).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_System_IO"] }
+# Avisos del centro de notificaciones para las notificaciones del celular.
+windows = { version = "0.62.2", features = [
+    "Data_Xml_Dom",
+    "Foundation",
+    "Foundation_Collections",
+    "UI_Notifications",
+    "Win32_System_Com",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus = { version = "0.9.12", features = ["vendored"] }

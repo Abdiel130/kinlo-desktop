@@ -1,0 +1,1231 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// «Mensajes»: los chats que tienen notificación en el celular, para leerlos y responderlos, y un
+// mensaje nuevo a cualquier contacto por el canal que se elija al momento (SMS, WhatsApp…).
+//
+// A la izquierda, las conversaciones; a la derecha, la abierta o el mensaje nuevo. Rust llena
+// `MessageCenter` y la UI solo decide cómo se ve y qué palabras usa.
+
+import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
+import { ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, Recipient, ChannelChoice, NumberChoice } from "../types.slint";
+import { Label, Icon, EdgeFade, ScrollHint, Card, Lip } from "../components/decor.slint";
+import { Pill, IconButton, Keycap, TextButton, Segment } from "../components/controls.slint";
+import { HeartbeatDot } from "../components/pulse.slint";
+import { Format } from "../components/format.slint";
+import { Leaving, Avatar } from "notification-stack.slint";
+
+// Lo que comparten Rust y la pantalla de «Mensajes».
+export global MessageCenter {
+    // ── Conversaciones ──
+    in property <[ChatItem]> chats;
+    // El chat abierto (su llave) o vacío.
+    in-out property <string> selected;
+    // A la vista: el mensaje nuevo en vez de un chat.
+    in-out property <bool> composing;
+    in property <ChatThread> thread;
+    in property <[ChatBubble]> bubbles;
+    in property <SendState> reply-state;
+    in property <SendProblem> reply-problem;
+    // Sube cada vez que una respuesta salió: el campo se vacía.
+    in property <int> reply-done;
+    // Lo sube la UI para poner el cursor en la respuesta (desde «Responder»).
+    in-out property <int> focus-reply;
+
+    // ── Mensaje nuevo ──
+    in property <ContactsState> contacts-state;
+    in property <[ContactRow]> results;
+    in property <bool> has-recipient;
+    in property <Recipient> recipient;
+    in property <[ChannelChoice]> channels;
+    in property <SendState> compose-state;
+    in property <SendProblem> compose-problem;
+    // Sube cada vez que un mensaje nuevo salió: el campo se vacía.
+    in property <int> compose-done;
+
+    callback select-chat(string);
+    callback send-reply(string, string);
+    callback compose-opened();
+    callback search(string);
+    callback pick(int);
+    callback clear-recipient();
+    // Canal, número (índice en `recipient.numbers`) y texto.
+    callback send(string, int, string);
+
+    // Abre un chat (desde una notificación, la Isla o un aviso del sistema).
+    public function open-chat(key: string) {
+        self.composing = false;
+        self.selected = key;
+        self.select-chat(key);
+    }
+
+    public function start-compose() {
+        self.composing = true;
+        self.compose-opened();
+    }
+
+    // Por qué no salió, en palabras.
+    public pure function problem(p: SendProblem) -> string {
+        p == SendProblem.offline ? @tr("Tu celular no está conectado.") : p == SendProblem.timeout ? @tr("Tu celular no respondió a tiempo. Inténtalo otra vez.") : p == SendProblem.no-access ? @tr("Kinlo no tiene el permiso necesario en tu celular.") : p == SendProblem.not-found ? @tr("Ese chat ya no está en tu celular.") : p == SendProblem.cannot-reply ? @tr("Ese chat no acepta respuestas desde aquí.") : p == SendProblem.unavailable ? @tr("Esa app no está disponible en tu celular.") : @tr("No se pudo enviar. Inténtalo otra vez.")
+    }
+}
+
+// La cara de un chat: su foto o sus iniciales sobre el color de la app, con la app en una esquina.
+component ChatFace {
+    in property <image> avatar;
+    in property <image> icon;
+    in property <color> tint;
+    in property <string> initials;
+    in property <length> size: 40px;
+    width: root.size;
+    height: root.size;
+
+    Rectangle {
+        border-radius: self.width / 2;
+        background: root.tint.with-alpha(0.16);
+        border-width: 1px;
+        border-color: root.tint.with-alpha(0.28);
+        clip: true;
+
+        if root.avatar.width == 0 && root.initials != "": Text {
+            text: root.initials;
+            font-size: root.size * 0.36;
+            font-weight: 600;
+            color: root.tint;
+        }
+        if root.avatar.width == 0 && root.initials == "": Icon {
+            width: root.size * 0.46;
+            height: self.width;
+            source: @image-url("../icons/message.svg");
+            tint: root.tint;
+        }
+        if root.avatar.width > 0: Image {
+            source: root.avatar;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+        }
+    }
+
+    // La app, en una ficha que muerde la esquina con un anillo del fondo.
+    if root.icon.width > 0: Rectangle {
+        x: root.width - self.width + 3px;
+        y: root.height - self.height + 3px;
+        width: root.size * 0.42;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.surface;
+        Rectangle {
+            width: parent.width - 4px;
+            height: self.width;
+            border-radius: self.width / 2;
+            clip: true;
+            Image {
+                source: root.icon;
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+    }
+}
+
+// Una conversación de la lista.
+component ChatRow {
+    in property <ChatItem> chat;
+    in property <bool> selected;
+    callback clicked();
+    height: shrink.height;
+
+    shrink := Leaving {
+        x: 0;
+        y: 0;
+        width: root.width;
+        leaving: root.chat.leaving;
+        full: 64px;
+
+        Rectangle {
+            border-radius: Radius.inner - 4px;
+            background: root.selected ? Theme.surface-raised : touch.has-hover ? Theme.surface-raised.with-alpha(0.5) : transparent;
+            border-width: 1px;
+            border-color: root.selected ? Theme.hairline : transparent;
+            animate background, border-color { duration: Motion.micro; }
+        }
+
+        // La marca de la abierta: una línea del color de su app que crece desde el centro.
+        Rectangle {
+            x: 0;
+            width: 3px;
+            height: root.selected ? 24px : 0;
+            y: (parent.height - self.height) / 2;
+            border-radius: 2px;
+            background: root.chat.tint;
+            animate height {
+                duration: Motion.medium;
+                easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: Space.s3;
+            padding-right: Space.s3;
+            spacing: Space.s3;
+            alignment: stretch;
+
+            VerticalLayout {
+                alignment: center;
+                ChatFace {
+                    avatar: root.chat.avatar;
+                    icon: root.chat.icon;
+                    tint: root.chat.tint;
+                    size: 38px;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: Space.s2;
+                    Text {
+                        text: root.chat.title;
+                        font-size: Type.body - 1px;
+                        font-weight: 600;
+                        color: Theme.text-hi;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Label {
+                        text: Format.ago(root.chat.minutes-ago);
+                        font-size: 10px;
+                    }
+                }
+                Text {
+                    text: root.chat.preview;
+                    font-size: Type.small;
+                    color: root.selected ? Theme.text-hi.mix(Theme.text-mid, 0.4) : Theme.text-mid;
+                    overflow: elide;
+                }
+            }
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+}
+
+// Un globo. Los propios son papel sobre tinta, como todo lo «encendido»; los ajenos, superficie.
+component Bubble {
+    in property <ChatBubble> bubble;
+    in property <bool> group;
+    in property <color> tint;
+    in property <length> limit;
+
+    // Entra subiendo un poco, una sola vez.
+    private property <bool> arrived;
+    init => {
+        self.arrived = true;
+    }
+
+    height: column.preferred-height;
+
+    column := VerticalLayout {
+        x: 0;
+        y: root.arrived ? 0 : 6px;
+        width: root.width;
+        opacity: root.arrived ? 1 : 0;
+        animate opacity { duration: Motion.short; }
+        animate y {
+            duration: Motion.medium;
+            easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+        }
+        padding-top: root.bubble.first ? Space.s2 : 0;
+        spacing: 3px;
+
+        if root.group && root.bubble.first && !root.bubble.me: Text {
+            text: root.bubble.sender;
+            font-size: 11px;
+            font-weight: 600;
+            color: root.tint;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            alignment: root.bubble.me ? end : start;
+            Rectangle {
+                // Un poco de holgura: sin ella, el ancho exacto a veces parte la última palabra.
+                width: min(root.limit, body.preferred-width + Space.s3 * 2 + 6px);
+                height: body.preferred-height + Space.s2 * 2;
+                border-top-left-radius: !root.bubble.me && !root.bubble.first ? 6px : 16px;
+                border-top-right-radius: root.bubble.me && !root.bubble.first ? 6px : 16px;
+                border-bottom-left-radius: root.bubble.me ? 16px : 6px;
+                border-bottom-right-radius: root.bubble.me ? 6px : 16px;
+                background: root.bubble.me ? Theme.text-hi : Theme.surface-raised;
+                border-width: root.bubble.me ? 0 : 1px;
+                border-color: Theme.hairline;
+                opacity: root.bubble.echo ? 0.82 : 1;
+
+                body := Text {
+                    x: Space.s3;
+                    y: Space.s2;
+                    width: parent.width - Space.s3 * 2;
+                    text: root.bubble.text;
+                    font-size: Type.small + 1px;
+                    color: root.bubble.me ? Theme.bg : Theme.text-hi;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// Campo para escribir con su botón de enviar. ENTER envía; MAYÚS + ENTER baja de línea.
+component Composer {
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in property <bool> busy;
+    callback send(string);
+    callback escape();
+    out property <string> text: input.text;
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    public function clear() {
+        input.text = "";
+    }
+
+    function submit() {
+        if root.enabled && !root.busy && input.text != "" {
+            root.send(input.text);
+        }
+    }
+
+    // Crece con el texto hasta cuatro líneas; quien lo usa decide su alto con esto.
+    out property <length> natural-height: max(48px, min(input.preferred-height, 4 * 21px) + Space.s3 * 2);
+
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.Return && !event.modifiers.shift {
+                root.submit();
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.escape();
+                return accept;
+            }
+            reject
+        }
+
+        shell := Rectangle {
+            border-radius: 24px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: input.has-focus ? Theme.text-lo : Theme.hairline;
+            animate border-color { duration: Motion.short; }
+
+            Lip {
+                y: 0;
+                radius: 24px;
+            }
+
+            Text {
+                x: Space.s5;
+                y: Space.s3 + 1px;
+                width: parent.width - Space.s5 - 56px;
+                text: root.placeholder;
+                font-size: Type.body;
+                color: Theme.text-lo;
+                overflow: elide;
+                opacity: input.text == "" ? 1 : 0;
+                animate opacity { duration: Motion.micro; }
+            }
+
+            input := TextInput {
+                x: Space.s5;
+                y: Space.s3 + 1px;
+                width: parent.width - Space.s5 - 56px;
+                height: parent.height - Space.s3 * 2;
+                font-size: Type.body;
+                color: Theme.text-hi;
+                single-line: false;
+                wrap: word-wrap;
+                enabled: root.enabled;
+                selection-background-color: Theme.text-lo.with-alpha(0.4);
+            }
+
+            // Enviar: se enciende (papel sobre tinta) en cuanto hay algo que mandar.
+            send := Rectangle {
+                private property <bool> ready: root.enabled && !root.busy && input.text != "";
+                x: parent.width - self.width - 6px;
+                y: parent.height - self.height - 6px;
+                width: 36px;
+                height: 36px;
+                border-radius: self.width / 2;
+                background: self.ready ? (send-touch.has-hover ? Theme.text-hi.mix(Theme.text-mid, 0.88) : Theme.text-hi) : Theme.surface-raised;
+                animate background { duration: Motion.short; }
+
+                // La flecha sube un poco al encenderse, como lista para salir.
+                Icon {
+                    visible: !root.busy;
+                    width: 18px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2 - (send.ready ? 1px : 0);
+                    source: @image-url("../icons/arrow-up.svg");
+                    tint: send.ready ? Theme.bg : Theme.text-lo;
+                    animate tint { duration: Motion.short; }
+                    animate y {
+                        duration: Motion.medium;
+                        easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+                    }
+                }
+                // Mientras sale: el Latido, que es Kinlo hablando con el celular.
+                if root.busy: HeartbeatDot {
+                    size: 6px;
+                    color: Theme.text-hi;
+                }
+
+                send-touch := TouchArea {
+                    enabled: send.ready;
+                    mouse-cursor: self.enabled ? pointer : default;
+                    clicked => {
+                        root.submit();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Una línea de estado bajo el campo: lo que pasa con el último envío.
+component SendStatus {
+    in property <SendState> state;
+    in property <SendProblem> problem;
+    in property <string> sent-text;
+    in property <string> prepared-text;
+    in property <string> hint;
+
+    private property <bool> trouble: root.state == SendState.failed;
+    height: 18px;
+
+    Text {
+        x: Space.s5;
+        width: parent.width - Space.s5;
+        text: root.state == SendState.sending ? @tr("Enviando por tu celular…") : root.state == SendState.sent ? root.sent-text : root.state == SendState.prepared ? root.prepared-text : root.trouble ? MessageCenter.problem(root.problem) : root.hint;
+        font-size: 12px;
+        color: root.trouble ? Theme.coral : root.state == SendState.sent || root.state == SendState.prepared ? Theme.text-hi : Theme.text-lo;
+        overflow: elide;
+        vertical-alignment: center;
+        animate color { duration: Motion.short; }
+    }
+}
+
+// El chat abierto.
+component ThreadPanel {
+    in property <bool> shown;
+    callback escape();
+
+    private property <ChatThread> thread: MessageCenter.thread;
+    private property <length> content-height: list.preferred-height;
+    private property <int> done: MessageCenter.reply-done;
+    private property <int> focus-seq: MessageCenter.focus-reply;
+    private property <string> key: MessageCenter.thread.key;
+
+    private property <length> view-height: flick.height;
+
+    function pin-to-end() {
+        flick.viewport-y = min(0px, flick.height - root.content-height);
+    }
+
+    // Siempre al final: lo último es lo que importa. También mientras la pantalla crece.
+    changed content-height => {
+        root.pin-to-end();
+    }
+    changed view-height => {
+        root.pin-to-end();
+    }
+    changed done => {
+        composer.clear();
+    }
+    changed focus-seq => {
+        composer.focus-input();
+    }
+    changed key => {
+        composer.clear();
+        composer.focus-input();
+        root.pin-to-end();
+    }
+    changed shown => {
+        if root.shown {
+            composer.focus-input();
+            root.pin-to-end();
+        }
+    }
+
+    VerticalLayout {
+        spacing: 0;
+
+        // Quién es y por dónde llega.
+        HorizontalLayout {
+            padding: Space.s5;
+            padding-bottom: Space.s4;
+            spacing: Space.s3;
+            ChatFace {
+                avatar: root.thread.avatar;
+                icon: root.thread.icon;
+                tint: root.thread.tint;
+                size: 42px;
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.thread.title;
+                    font-size: Type.title;
+                    font-weight: 600;
+                    color: Theme.text-hi;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: Space.s2;
+                    alignment: start;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 6px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: root.thread.tint;
+                    }
+                    Label {
+                        text: root.thread.app.to-uppercase();
+                        font-size: 10px;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.hairline;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            max-height: 100000px;
+
+            flick := Flickable {
+                viewport-height: max(self.height, root.content-height);
+
+                list := VerticalLayout {
+                    x: Space.s5;
+                    width: flick.width - Space.s5 * 2;
+                    // Pocos globos: se acomodan abajo, junto al campo, como en el celular.
+                    y: max(0px, flick.height - self.preferred-height);
+                    height: self.preferred-height;
+                    padding-top: Space.s3;
+                    padding-bottom: Space.s3;
+                    spacing: 4px;
+                    for bubble in MessageCenter.bubbles: Bubble {
+                        bubble: bubble;
+                        group: root.thread.group;
+                        tint: root.thread.tint;
+                        limit: list.width * 0.78;
+                    }
+                }
+            }
+
+            EdgeFade {
+                y: 0;
+                top: true;
+                shown: flick.viewport-y < 0;
+                color: Theme.surface;
+            }
+        }
+
+        VerticalLayout {
+            padding: Space.s4;
+            padding-top: Space.s2;
+            spacing: Space.s2;
+
+            if root.thread.closed || !root.thread.can-reply: Rectangle {
+                height: 48px;
+                border-radius: 24px;
+                border-width: 1px;
+                border-color: Theme.hairline;
+                Text {
+                    x: Space.s5;
+                    width: parent.width - Space.s5 * 2;
+                    text: root.thread.closed ? @tr("Este chat ya no está en tu celular.") : @tr("Esta app no deja responder desde sus notificaciones.");
+                    font-size: Type.small;
+                    color: Theme.text-mid;
+                    overflow: elide;
+                }
+            }
+            composer := Composer {
+                visible: !root.thread.closed && root.thread.can-reply;
+                height: self.visible ? self.natural-height : 0;
+                animate height {
+                    duration: Motion.short;
+                    easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                }
+                placeholder: @tr("Responde a {}", root.thread.title);
+                busy: MessageCenter.reply-state == SendState.sending;
+                send(text) => {
+                    MessageCenter.send-reply(root.thread.key, text);
+                }
+                escape => {
+                    root.escape();
+                }
+            }
+            if !root.thread.closed && root.thread.can-reply: SendStatus {
+                state: MessageCenter.reply-state;
+                problem: MessageCenter.reply-problem;
+                sent-text: @tr("Enviado desde tu celular.");
+                prepared-text: @tr("Listo en tu celular.");
+                hint: @tr("ENTER envía · MAYÚS + ENTER baja de línea");
+            }
+        }
+    }
+}
+
+// Una opción de canal: el ícono de la app y su nombre; elegida, papel sobre tinta.
+component ChannelChip {
+    in property <ChannelChoice> channel;
+    in property <bool> selected;
+    callback clicked();
+
+    min-width: row.preferred-width;
+    height: 36px;
+    opacity: root.channel.ready ? 1 : 0.55;
+
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.selected ? Theme.text-hi : touch.has-hover ? Theme.surface-raised : transparent;
+        border-width: 1px;
+        border-color: root.selected ? Theme.text-hi : touch.has-hover ? Theme.text-lo : Theme.hairline;
+        animate background, border-color { duration: Motion.short; }
+    }
+
+    row := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: Space.s4;
+        spacing: Space.s2;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: self.width / 2;
+                background: root.channel.tint.with-alpha(0.2);
+                clip: true;
+                if root.channel.icon.width > 0: Image {
+                    source: root.channel.icon;
+                    width: parent.width;
+                    height: parent.height;
+                }
+                if root.channel.icon.width == 0: Icon {
+                    width: 13px;
+                    height: 13px;
+                    source: @image-url("../icons/message.svg");
+                    tint: root.channel.tint;
+                }
+            }
+        }
+        Text {
+            text: root.channel.name;
+            font-size: Type.small;
+            font-weight: 500;
+            color: root.selected ? Theme.bg : Theme.text-hi;
+            vertical-alignment: center;
+            animate color { duration: Motion.short; }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Un contacto en los resultados.
+component ContactLine {
+    in property <ContactRow> contact;
+    in property <bool> selected;
+    in property <int> order;
+    callback clicked();
+
+    private property <bool> arrived;
+    init => {
+        self.arrived = true;
+    }
+
+    height: 52px;
+    opacity: root.arrived ? 1 : 0;
+    animate opacity {
+        delay: min(root.order, 8) * 18ms;
+        duration: Motion.short;
+    }
+
+    Rectangle {
+        border-radius: Radius.inner - 4px;
+        background: root.selected ? Theme.surface-raised : touch.has-hover ? Theme.surface-raised.with-alpha(0.5) : transparent;
+        animate background { duration: Motion.micro; }
+    }
+
+    HorizontalLayout {
+        padding-left: Space.s3;
+        padding-right: Space.s3;
+        spacing: Space.s3;
+        VerticalLayout {
+            alignment: center;
+            ChatFace {
+                tint: root.contact.tint;
+                initials: root.contact.initials;
+                size: 34px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.contact.index < 0 ? @tr("Escribir a {}", root.contact.detail) : root.contact.name;
+                font-size: Type.body - 1px;
+                font-weight: 500;
+                color: Theme.text-hi;
+                overflow: elide;
+            }
+            if root.contact.index >= 0: Text {
+                text: root.contact.detail;
+                font-family: Type.mono;
+                font-size: 11px;
+                color: Theme.text-lo;
+                overflow: elide;
+            }
+        }
+        if root.contact.starred: VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 13px;
+                height: 13px;
+                source: @image-url("../icons/heart-fill.svg");
+                tint: Theme.text-lo;
+            }
+        }
+        if root.selected: VerticalLayout {
+            alignment: center;
+            Keycap {
+                text: @tr("ENTER");
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Un mensaje nuevo: a quién, por dónde y qué.
+component ComposePanel {
+    in property <bool> shown;
+    callback escape();
+
+    private property <int> highlighted: 0;
+    private property <int> channel-index: 0;
+    private property <int> number-index: 0;
+    private property <ChannelChoice> channel: MessageCenter.channels.length > 0 ? MessageCenter.channels[min(root.channel-index, MessageCenter.channels.length - 1)] : { };
+    private property <int> done: MessageCenter.compose-done;
+    private property <bool> picking: !MessageCenter.has-recipient;
+
+    changed done => {
+        composer.clear();
+        composer.focus-input();
+    }
+    changed picking => {
+        if root.picking {
+            search.focus();
+        } else {
+            composer.focus-input();
+        }
+    }
+    changed shown => {
+        if root.shown {
+            if root.picking {
+                search.focus();
+            } else {
+                composer.focus-input();
+            }
+        }
+    }
+
+    function pick(i: int) {
+        if i >= 0 && i < MessageCenter.results.length {
+            root.channel-index = 0;
+            root.number-index = 0;
+            MessageCenter.pick(MessageCenter.results[i].index);
+        }
+    }
+
+    VerticalLayout {
+        padding: Space.s5;
+        spacing: Space.s4;
+
+        Label {
+            text: @tr("MENSAJE NUEVO");
+        }
+
+        // ── Para ──
+        HorizontalLayout {
+            spacing: Space.s3;
+            height: 48px;
+
+            Label {
+                width: 44px;
+                text: @tr("PARA");
+            }
+
+            // Buscando: un campo que filtra la libreta del celular mientras se escribe.
+            Rectangle {
+                visible: root.picking;
+                max-width: root.picking ? 100000px : 0px;
+                horizontal-stretch: root.picking ? 1 : 0;
+                border-radius: 24px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: search.has-focus ? Theme.text-lo : Theme.hairline;
+                animate border-color { duration: Motion.short; }
+
+                Icon {
+                    x: Space.s4;
+                    width: 17px;
+                    height: 17px;
+                    source: @image-url("../icons/search.svg");
+                    tint: search.text != "" ? Theme.text-hi : Theme.text-lo;
+                }
+                Text {
+                    x: Space.s4 + 17px + Space.s3;
+                    width: parent.width - self.x - Space.s4;
+                    text: @tr("Nombre o número");
+                    font-size: Type.body;
+                    color: Theme.text-lo;
+                    vertical-alignment: center;
+                    opacity: search.text == "" ? 1 : 0;
+                    animate opacity { duration: Motion.micro; }
+                }
+                FocusScope {
+                    x: Space.s4 + 17px + Space.s3;
+                    width: parent.width - self.x - Space.s4;
+                    capture-key-pressed(event) => {
+                        if event.text == Key.DownArrow {
+                            root.highlighted = min(root.highlighted + 1, MessageCenter.results.length - 1);
+                            return accept;
+                        }
+                        if event.text == Key.UpArrow {
+                            root.highlighted = max(root.highlighted - 1, 0);
+                            return accept;
+                        }
+                        if event.text == Key.Return {
+                            root.pick(root.highlighted);
+                            return accept;
+                        }
+                        if event.text == Key.Escape {
+                            root.escape();
+                            return accept;
+                        }
+                        reject
+                    }
+                    search := TextInput {
+                        font-size: Type.body;
+                        color: Theme.text-hi;
+                        vertical-alignment: center;
+                        single-line: true;
+                        selection-background-color: Theme.text-lo.with-alpha(0.4);
+                        edited => {
+                            root.highlighted = 0;
+                            MessageCenter.search(self.text);
+                        }
+                    }
+                }
+            }
+
+            // Elegido: su ficha, sus números y una X para cambiarlo.
+            if !root.picking: Rectangle {
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: Space.s2;
+                    alignment: start;
+                    Rectangle {
+                        width: chip.preferred-width;
+                        height: 40px;
+                        y: 4px;
+                        border-radius: 20px;
+                        background: Theme.surface-raised;
+                        border-width: 1px;
+                        border-color: Theme.hairline;
+                        chip := HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            spacing: Space.s2;
+                            VerticalLayout {
+                                alignment: center;
+                                ChatFace {
+                                    tint: MessageCenter.recipient.tint;
+                                    initials: MessageCenter.recipient.initials;
+                                    size: 32px;
+                                }
+                            }
+                            Text {
+                                text: MessageCenter.recipient.name;
+                                font-size: Type.body - 1px;
+                                font-weight: 600;
+                                color: Theme.text-hi;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                IconButton {
+                                    icon: @image-url("../icons/close.svg");
+                                    size: 28px;
+                                    icon-size: 13px;
+                                    clicked => {
+                                        MessageCenter.clear-recipient();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Con varios números, se elige uno; con uno solo, se muestra.
+                    if MessageCenter.recipient.numbers.length == 1: VerticalLayout {
+                        alignment: center;
+                        padding-left: Space.s2;
+                        Text {
+                            text: MessageCenter.recipient.numbers[0].number;
+                            font-family: Type.mono;
+                            font-size: 12px;
+                            color: Theme.text-mid;
+                        }
+                    }
+                    if MessageCenter.recipient.numbers.length > 1: HorizontalLayout {
+                        y: 10px;
+                        height: 28px;
+                        spacing: 2px;
+                        padding-left: Space.s2;
+                        for number[i] in MessageCenter.recipient.numbers: Segment {
+                            text: number.kind == "mobile" ? @tr("CELULAR") : number.kind == "home" ? @tr("CASA") : number.kind == "work" ? @tr("TRABAJO") : number.label != "" ? number.label.to-uppercase() : @tr("OTRO");
+                            selected: i == root.number-index;
+                            clicked => {
+                                root.number-index = i;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Buscando: resultados y estados de la libreta ──
+        if root.picking: Rectangle {
+            vertical-stretch: 1;
+            max-height: 100000px;
+
+            results := Flickable {
+                viewport-height: rows.preferred-height;
+                rows := VerticalLayout {
+                    x: 0;
+                    width: results.width;
+                    height: self.preferred-height;
+                    alignment: start;
+                    spacing: 2px;
+                    for contact[i] in MessageCenter.results: ContactLine {
+                        contact: contact;
+                        order: i;
+                        selected: i == root.highlighted;
+                        clicked => {
+                            root.pick(i);
+                        }
+                    }
+                }
+            }
+            EdgeFade {
+                y: 0;
+                top: true;
+                shown: results.viewport-y < 0;
+                color: Theme.surface;
+            }
+            EdgeFade {
+                y: parent.height - self.height;
+                shown: rows.preferred-height + results.viewport-y > results.height + 1px;
+                color: Theme.surface;
+            }
+
+            // Lo que pasa con la libreta cuando no hay resultados que mostrar.
+            VerticalLayout {
+                visible: MessageCenter.results.length == 0;
+                alignment: center;
+                spacing: Space.s2;
+                padding: Space.s6;
+                if MessageCenter.contacts-state == ContactsState.loading: HorizontalLayout {
+                    alignment: center;
+                    HeartbeatDot {
+                        size: 7px;
+                    }
+                }
+                Text {
+                    text: MessageCenter.contacts-state == ContactsState.loading ? @tr("Leyendo tus contactos…") : MessageCenter.contacts-state == ContactsState.no-access ? @tr("Kinlo no puede ver tus contactos") : MessageCenter.contacts-state == ContactsState.failed ? @tr("No se pudieron leer tus contactos") : search.text == "" ? @tr("¿A quién le escribes?") : @tr("Nadie con «{}»", search.text);
+                    font-size: Type.body;
+                    font-weight: 500;
+                    color: Theme.text-hi;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: MessageCenter.contacts-state == ContactsState.no-access ? @tr("Dale permiso en la app de Kinlo de tu celular, o escribe un número.") : MessageCenter.contacts-state == ContactsState.failed ? @tr("Escribe un número, o inténtalo de nuevo en un momento.") : @tr("Busca por nombre o escribe un número.");
+                    font-size: Type.small;
+                    color: Theme.text-mid;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // ── Elegido: por dónde y qué ──
+        if !root.picking: VerticalLayout {
+            spacing: Space.s3;
+            Label {
+                text: @tr("ENVIAR POR");
+            }
+            HorizontalLayout {
+                spacing: Space.s2;
+                alignment: start;
+                for channel[i] in MessageCenter.channels: ChannelChip {
+                    channel: channel;
+                    selected: i == root.channel-index;
+                    clicked => {
+                        root.channel-index = i;
+                        composer.focus-input();
+                    }
+                }
+            }
+            // Qué va a pasar en el celular, dicho antes de enviar.
+            Text {
+                text: !root.channel.ready ? @tr("Kinlo necesita permiso para enviar SMS: dáselo en la app de tu celular.") : root.channel.id == "sms" ? @tr("Se envía como SMS desde tu celular.") : root.channel.direct ? @tr("Se envía directo al chat de {}.", root.channel.name) : @tr("{} se abre en tu celular con el mensaje listo: solo toca enviar.", root.channel.name);
+                font-size: 12px;
+                color: root.channel.ready ? Theme.text-mid : Theme.coral;
+                wrap: word-wrap;
+            }
+        }
+        if !root.picking: Rectangle {
+            vertical-stretch: 1;
+        }
+
+        composer := Composer {
+            visible: !root.picking;
+            height: self.visible ? self.natural-height : 0;
+            animate height {
+                duration: Motion.short;
+                easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+            }
+            placeholder: @tr("Mensaje para {}", MessageCenter.recipient.name);
+            enabled: root.channel.ready;
+            busy: MessageCenter.compose-state == SendState.sending;
+            send(text) => {
+                MessageCenter.send(root.channel.id, root.number-index, text);
+            }
+            escape => {
+                root.escape();
+            }
+        }
+        if !root.picking: SendStatus {
+            state: MessageCenter.compose-state;
+            problem: MessageCenter.compose-problem;
+            sent-text: @tr("Enviado a {}.", MessageCenter.recipient.name);
+            prepared-text: @tr("Listo en tu celular: toca enviar allá.");
+            hint: @tr("ENTER envía · MAYÚS + ENTER baja de línea");
+        }
+    }
+}
+
+// Sin chat abierto: una invitación a escribir.
+component Welcome {
+    in property <bool> has-chats;
+    callback compose();
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Space.s3;
+        padding: Space.s7;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 56px;
+                height: 56px;
+                border-radius: Radius.glyph + 4px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.hairline;
+                Icon {
+                    width: 24px;
+                    height: 24px;
+                    source: @image-url("../icons/message.svg");
+                    tint: Theme.text-hi;
+                }
+            }
+        }
+        Text {
+            text: root.has-chats ? @tr("Elige una conversación") : @tr("Nada pendiente");
+            font-size: Type.title;
+            font-weight: 600;
+            color: Theme.text-hi;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: @tr("O escribe a quien quieras por SMS, WhatsApp o la app que tengas.");
+            font-size: Type.body;
+            color: Theme.text-mid;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: Space.s2;
+            Pill {
+                text: @tr("MENSAJE NUEVO");
+                clicked => {
+                    root.compose();
+                }
+            }
+        }
+    }
+}
+
+export component MessagesPage {
+    in property <bool> shown;
+    in property <bool> linked;
+    callback back();
+
+    private property <bool> chat-open: !MessageCenter.composing && MessageCenter.selected != "" && MessageCenter.thread.key != "";
+
+    HorizontalLayout {
+        spacing: Space.s5;
+
+        // ── Conversaciones ──
+        VerticalLayout {
+            width: clamp(root.width * 0.34, 240px, 300px);
+            spacing: Space.s3;
+
+            HorizontalLayout {
+                spacing: Space.s2;
+                Label {
+                    text: @tr("CONVERSACIONES");
+                }
+                if MessageCenter.chats.length > 0: Label {
+                    text: "· \{MessageCenter.chats.length}";
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: @image-url("../icons/plus.svg");
+                        size: 32px;
+                        icon-size: 16px;
+                        solid: MessageCenter.composing;
+                        enabled: root.linked;
+                        clicked => {
+                            MessageCenter.start-compose();
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                max-height: 100000px;
+
+                chats := Flickable {
+                    viewport-height: chat-list.preferred-height;
+                    chat-list := VerticalLayout {
+                        x: 0;
+                        width: chats.width;
+                        height: self.preferred-height;
+                        alignment: start;
+                        spacing: 2px;
+                        for chat in MessageCenter.chats: ChatRow {
+                            chat: chat;
+                            selected: !MessageCenter.composing && chat.key == MessageCenter.selected;
+                            clicked => {
+                                MessageCenter.open-chat(chat.key);
+                            }
+                        }
+                    }
+                }
+                EdgeFade {
+                    y: parent.height - self.height;
+                    shown: chat-list.preferred-height + chats.viewport-y > chats.height + 1px;
+                    color: Theme.bg;
+                }
+
+                VerticalLayout {
+                    visible: MessageCenter.chats.length == 0;
+                    alignment: start;
+                    padding-top: Space.s4;
+                    spacing: Space.s1;
+                    Text {
+                        text: root.linked ? @tr("Sin chats pendientes") : @tr("Sin conexión");
+                        font-size: Type.body;
+                        font-weight: 500;
+                        color: Theme.text-hi;
+                    }
+                    Text {
+                        text: root.linked ? @tr("Los chats que lleguen a tu celular aparecen aquí para responderlos.") : @tr("Los chats vuelven cuando tu celular esté cerca.");
+                        font-size: Type.small;
+                        color: Theme.text-mid;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        // ── El chat, el mensaje nuevo o la invitación ──
+        Card {
+            horizontal-stretch: 1;
+            radius: Radius.tile;
+            clip: true;
+
+            if root.chat-open: ThreadPanel {
+                width: parent.width;
+                height: parent.height;
+                shown: root.shown;
+                escape => {
+                    root.back();
+                }
+            }
+            if MessageCenter.composing: ComposePanel {
+                width: parent.width;
+                height: parent.height;
+                shown: root.shown;
+                escape => {
+                    root.back();
+                }
+            }
+            if !root.chat-open && !MessageCenter.composing: Welcome {
+                width: parent.width;
+                height: parent.height;
+                has-chats: MessageCenter.chats.length > 0;
+                compose => {
+                    MessageCenter.start-compose();
+                }
+            }
+        }
+    }
+}

@@ -4,9 +4,14 @@
 //! celular y manda a la red lo que la persona pide. Aquí no hay texto visible: la UI elige las
 //! palabras a partir de los estados.
 
+mod compose;
 mod demo;
+mod hub;
+mod island;
+mod keyed;
 mod launcher;
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -30,6 +35,13 @@ pub struct Controller {
     _countdown: Timer,
     _link: Option<LinkHandle>,
     _demo: demo::Demo,
+    _hub: Rc<RefCell<hub::Hub>>,
+}
+
+impl Drop for Controller {
+    fn drop(&mut self) {
+        hub::release();
+    }
 }
 
 pub fn attach(window: &AppWindow) -> Controller {
@@ -41,7 +53,9 @@ pub fn attach(window: &AppWindow) -> Controller {
     window.set_version(env!("CARGO_PKG_VERSION").into());
     wire_about(window);
     let launcher = launcher::Launcher::attach(window);
-    let demo = demo::attach(window, launcher);
+    let island = Rc::new(RefCell::new(island::IslandQueue::default()));
+    let hub = hub::attach(window, Rc::clone(&launcher), Rc::clone(&island));
+    let demo = demo::attach(window, launcher, island);
     window.set_code_seconds_left(pairing::CODE_LIFETIME_SECS);
 
     // Con celulares ya vinculados se abre directo en el tablero.
@@ -66,6 +80,7 @@ pub fn attach(window: &AppWindow) -> Controller {
             link.send(Command::StartPairing);
         }
         wire_callbacks(window, link);
+        hub.borrow_mut().set_link(link.clone());
     }
 
     let countdown = Timer::default();
@@ -84,6 +99,7 @@ pub fn attach(window: &AppWindow) -> Controller {
         _countdown: countdown,
         _link: link,
         _demo: demo,
+        _hub: hub,
     }
 }
 
@@ -248,6 +264,12 @@ fn apply(window: &AppWindow, event: Event) {
         Event::Pairing(step) => apply_pairing(window, step),
         Event::Phones { phones, active } => apply_phones(window, phones, active),
         Event::StorageFailed => log::error!("no se pudo guardar la configuración"),
+        Event::Notifications(phone, update) => {
+            hub::with_hub(|hub| hub.on_notifications(&phone, update));
+        }
+        Event::OrderDone { ticket, result } => {
+            hub::with_hub(|hub| hub.order_done(ticket, result));
+        }
     }
 }
 
@@ -294,6 +316,8 @@ fn apply_phones(window: &AppWindow, phones: Vec<PhoneView>, active: Option<Strin
         .and_then(|fp| phones.iter().position(|p| p.fingerprint == fp))
         .unwrap_or(0);
     let empty = phones.is_empty();
+    let active_fp = phones.get(index).map(|p| p.fingerprint.clone());
+    hub::with_hub(|hub| hub.set_phones(&phones, active_fp.as_deref()));
     let items: Vec<PhoneItem> = phones.into_iter().map(item).collect();
     window.set_phones(ModelRc::from(Rc::new(VecModel::from(items))));
     window.set_active(index as i32);

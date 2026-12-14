@@ -80,10 +80,12 @@ component IslandLabel inherits Text {
     vertical-alignment: center;
 }
 
-// Avatar redondo con un ícono; por omisión, el del celular.
+// Avatar redondo con un ícono; por omisión, el del celular. Con `picture` (la foto de quien
+// escribe o el ícono de la app) se muestra eso, con un anillo del color de la app.
 component DeviceBadge {
     in property <color> tint: Theme.mint-signal;
     in property <image> icon: @image-url("../icons/phone.svg");
+    in property <image> picture;
     width: 34px;
     height: 34px;
 
@@ -91,14 +93,27 @@ component DeviceBadge {
         border-radius: self.width / 2;
         background: root.tint.with-alpha(0.12);
         border-width: 1px;
-        border-color: root.tint.with-alpha(0.22);
+        border-color: root.tint.with-alpha(root.picture.width > 0 ? 0.6 : 0.22);
     }
 
-    Image {
+    if root.picture.width == 0: Image {
         width: 17px;
         height: 17px;
         source: root.icon;
         colorize: root.tint;
+    }
+
+    if root.picture.width > 0: Rectangle {
+        width: parent.width - 4px;
+        height: self.width;
+        border-radius: self.width / 2;
+        clip: true;
+        Image {
+            source: root.picture;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+        }
     }
 }
 
@@ -122,9 +137,9 @@ export component Island {
     private property <length> target-height: (mode == IslandMode.waiting || mode == IslandMode.present) ? compact-height : tall-height;
 
     // Ícono y etiqueta de cada actividad; Rust solo dice qué pasó y con qué.
-    private property <image> activity-icon: activity.kind == ActivityKind.notification ? @image-url("../icons/bell.svg") : activity.kind == ActivityKind.transfer ? @image-url("../icons/inbox.svg") : activity.kind == ActivityKind.clipboard ? @image-url("../icons/clipboard.svg") : activity.kind == ActivityKind.ringing ? @image-url("../icons/radar.svg") : @image-url("../icons/bolt.svg");
-    private property <string> activity-label: activity.kind == ActivityKind.notification ? activity.detail.to-uppercase() : activity.kind == ActivityKind.transfer ? (activity.progress >= 1 ? @tr("RECIBIDO") : @tr("RECIBIENDO")) : activity.kind == ActivityKind.clipboard ? @tr("COPIADO DESDE TU CELULAR") : activity.kind == ActivityKind.ringing ? @tr("BUSCAR CELULAR") : @tr("BATERÍA");
-    private property <string> activity-title: activity.kind == ActivityKind.ringing ? @tr("Sonando en {}", root.device-name) : activity.kind == ActivityKind.charging ? @tr("Cargando · {}%", round(activity.progress * 100)) : activity.title;
+    private property <image> activity-icon: activity.kind == ActivityKind.notification ? @image-url("../icons/bell.svg") : activity.kind == ActivityKind.sent ? @image-url("../icons/check.svg") : activity.kind == ActivityKind.prepared ? @image-url("../icons/phone.svg") : activity.kind == ActivityKind.failed ? @image-url("../icons/close.svg") : activity.kind == ActivityKind.transfer ? @image-url("../icons/inbox.svg") : activity.kind == ActivityKind.clipboard ? @image-url("../icons/clipboard.svg") : activity.kind == ActivityKind.ringing ? @image-url("../icons/radar.svg") : @image-url("../icons/bolt.svg");
+    private property <string> activity-label: activity.kind == ActivityKind.notification ? activity.detail.to-uppercase() : activity.kind == ActivityKind.sent ? @tr("ENVIADO · {}", activity.detail.to-uppercase()) : activity.kind == ActivityKind.prepared ? @tr("LISTO EN TU CELULAR · {}", activity.detail.to-uppercase()) : activity.kind == ActivityKind.failed ? @tr("NO SE PUDO ENVIAR") : activity.kind == ActivityKind.transfer ? (activity.progress >= 1 ? @tr("RECIBIDO") : @tr("RECIBIENDO")) : activity.kind == ActivityKind.clipboard ? @tr("COPIADO DESDE TU CELULAR") : activity.kind == ActivityKind.ringing ? @tr("BUSCAR CELULAR") : @tr("BATERÍA");
+    private property <string> activity-title: activity.kind == ActivityKind.sent || activity.kind == ActivityKind.prepared || activity.kind == ActivityKind.failed ? @tr("Para {}", activity.title) : activity.kind == ActivityKind.ringing ? @tr("Sonando en {}", root.device-name) : activity.kind == ActivityKind.charging ? @tr("Cargando · {}%", round(activity.progress * 100)) : activity.title;
 
     width: target-width;
     height: target-height;
@@ -293,6 +308,7 @@ export component Island {
                     DeviceBadge {
                         icon: root.activity-icon;
                         tint: root.activity.tint;
+                        picture: root.activity.kind == ActivityKind.notification ? root.activity.image : @image-url("");
                     }
                 }
                 VerticalLayout {
