@@ -11,7 +11,9 @@ import "fonts/GeistMono-Medium.ttf";
 import "fonts/InstrumentSerif-Italic.ttf";
 
 import { Theme, Type, Space, Motion } from "theme.slint";
-import { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, NowPlaying, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity } from "types.slint";
+import { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, NowPlaying, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient } from "types.slint";
+import { MessageCenter } from "home/messages-page.slint";
+import { ToastWords } from "toast-words.slint";
 import { Island, IslandMode } from "components/island.slint";
 import { PairingScreen } from "pairing-screen.slint";
 import { HomeScreen } from "home/home-screen.slint";
@@ -20,7 +22,7 @@ import { StatusText } from "home/status-text.slint";
 import { SplashScreen } from "splash-screen.slint";
 import { AboutScreen, AboutButton } from "about-screen.slint";
 
-export { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, Theme, NowPlaying, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ActionCatalog }
+export { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, Theme, NowPlaying, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ActionCatalog, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient, MessageCenter, ToastWords }
 
 export component AppWindow inherits Window {
     title: @tr("Kinlo");
@@ -60,6 +62,7 @@ export component AppWindow inherits Window {
     in property <NowPlaying> now-playing;
     in property <[NotificationGroup]> notifications;
     in property <int> notification-total;
+    in property <bool> notifications-blocked;
     in property <DeviceGlance> glance;
     in property <[ActionTile]> action-tiles;
     in property <[ActionId]> action-order;
@@ -68,8 +71,8 @@ export component AppWindow inherits Window {
     callback media-previous();
     callback media-like();
     callback media-seek(float);
-    callback dismiss-notification(int, int);
-    callback dismiss-group(int);
+    callback dismiss-notification(string);
+    callback dismiss-group(string);
     callback clear-notifications();
     callback cycle-ringer();
     callback toggle-dnd();
@@ -80,6 +83,13 @@ export component AppWindow inherits Window {
     // Lo que la Isla cuenta de paso mientras el tablero está a la vista.
     in property <IslandActivity> activity;
     in property <bool> activity-shown;
+
+    // Abre un chat desde fuera de la ventana (un aviso del sistema).
+    public function open-chat(key: string) {
+        if root.inside && !root.about {
+            home.open-chat(key);
+        }
+    }
 
     // «Acerca de»: Rust llena los datos al abrirlo y responde a la búsqueda de licencias.
     in property <AboutFacts> about-facts;
@@ -208,6 +218,7 @@ export component AppWindow inherits Window {
         now-playing: root.now-playing;
         notifications: root.notifications;
         notification-total: root.notification-total;
+        notifications-blocked: root.notifications-blocked;
         glance: root.glance;
         action-tiles: root.action-tiles;
         action-order: root.action-order;
@@ -226,11 +237,11 @@ export component AppWindow inherits Window {
         media-seek(f) => {
             root.media-seek(f);
         }
-        dismiss-notification(group, item) => {
-            root.dismiss-notification(group, item);
+        dismiss-notification(key) => {
+            root.dismiss-notification(key);
         }
-        dismiss-group(group) => {
-            root.dismiss-group(group);
+        dismiss-group(app) => {
+            root.dismiss-group(app);
         }
         clear-notifications => {
             root.clear-notifications();
@@ -363,6 +374,11 @@ export component AppWindow inherits Window {
         // Cada actividad lleva a la acción que la atiende.
         clicked => {
             if root.activity.kind == ActivityKind.notification {
+                // Un chat se abre listo para responder; lo demás no tiene a dónde ir aún.
+                if root.activity.key != "" {
+                    home.open-chat(root.activity.key);
+                }
+            } else if root.activity.kind == ActivityKind.sent || root.activity.kind == ActivityKind.prepared || root.activity.kind == ActivityKind.failed {
                 home.open(ActionId.messages);
             } else if root.activity.kind == ActivityKind.transfer {
                 home.open(ActionId.received);

@@ -129,20 +129,34 @@ export struct NowPlaying {
 
 // Una notificación del celular.
 export struct NotificationItem {
-    id: int,
+    // Llave de Android: con ella se descarta o se responde.
+    key: string,
     title: string,
     text: string,
     // Minutos desde que llegó; la UI decide cómo decirlo.
     minutes-ago: int,
+    // Foto del remitente; vacía si no trae.
+    avatar: image,
+    // Es un chat: se atiende en «Mensajes».
+    chat: bool,
+    can-reply: bool,
+    // Se quitó en el celular: se encoge antes de irse.
+    leaving: bool,
 }
 
 // Las notificaciones de una app, agrupadas como en Android. La más reciente va primero.
 export struct NotificationGroup {
+    // Paquete de la app en el celular.
+    app-id: string,
     app: string,
-    // Ícono de la app; vacío mientras no llega, y entonces se pinta su inicial sobre `tint`.
+    // Ícono de la app; vacío mientras no llega, y entonces se pinta una campana sobre `tint`.
     icon: image,
     tint: color,
     items: [NotificationItem],
+    // La más reciente que no se está yendo, para la tarjeta cerrada.
+    latest: NotificationItem,
+    count: int,
+    leaving: bool,
 }
 
 export enum RingerMode {
@@ -208,6 +222,12 @@ export struct ActionTile {
 // Lo que la Isla cuenta de paso, sobre el estado de siempre.
 export enum ActivityKind {
     notification,
+    // Un mensaje que se mandó desde la PC (`detail`: por dónde).
+    sent,
+    // El mensaje quedó listo en el celular: falta tocar «enviar» allá.
+    prepared,
+    // No se pudo mandar un mensaje.
+    failed,
     // Un archivo que llega del celular; `progress` de 0 a 1.
     transfer,
     clipboard,
@@ -222,4 +242,124 @@ export struct IslandActivity {
     detail: string,
     tint: color,
     progress: float,
+    // Foto del remitente o ícono de la app; vacía si no hay.
+    image: image,
+    // La llave del chat que abre un clic; vacía si no lleva a un chat.
+    key: string,
+}
+
+// ── Mensajes ────────────────────────────────────────────────────────────────────────────────
+
+// Una conversación de la lista de «Mensajes»: sale de una notificación de chat.
+export struct ChatItem {
+    key: string,
+    title: string,
+    preview: string,
+    // Nombre, ícono y color de la app (WhatsApp, Telegram…).
+    app: string,
+    icon: image,
+    tint: color,
+    avatar: image,
+    minutes-ago: int,
+    leaving: bool,
+}
+
+// Un globo del chat abierto.
+export struct ChatBubble {
+    sender: string,
+    text: string,
+    // Lo escribió la persona de esta PC (o desde su celular).
+    me: bool,
+    minutes-ago: int,
+    // Primero de una racha del mismo remitente: en grupos lleva su nombre.
+    first: bool,
+    // Enviado desde aquí; el chat aún no lo muestra en el celular.
+    echo: bool,
+}
+
+// El chat abierto.
+export struct ChatThread {
+    key: string,
+    title: string,
+    app: string,
+    icon: image,
+    tint: color,
+    avatar: image,
+    can-reply: bool,
+    // Varios remitentes: los globos llevan nombre.
+    group: bool,
+    // La notificación se fue del celular: ya no se puede responder desde aquí.
+    closed: bool,
+}
+
+// En qué va un envío.
+export enum SendState {
+    idle,
+    sending,
+    sent,
+    // Quedó listo en el celular: solo falta tocar «enviar» allá.
+    prepared,
+    failed,
+}
+
+// Por qué no se pudo mandar. La UI elige las palabras.
+export enum SendProblem {
+    none,
+    offline,
+    timeout,
+    no-access,
+    not-found,
+    cannot-reply,
+    unavailable,
+    failed,
+}
+
+// En qué va la libreta de contactos del celular.
+export enum ContactsState {
+    idle,
+    loading,
+    ready,
+    no-access,
+    failed,
+}
+
+// Un resultado de la búsqueda de contactos.
+export struct ContactRow {
+    // Posición en la libreta; -1 para escribir a un número suelto.
+    index: int,
+    name: string,
+    initials: string,
+    // El número principal (o el número escrito).
+    detail: string,
+    tint: color,
+    starred: bool,
+}
+
+// Un número del contacto elegido. `kind`: mobile, home, work u other.
+export struct NumberChoice {
+    number: string,
+    kind: string,
+    label: string,
+}
+
+// Por dónde se puede mandar el mensaje.
+export struct ChannelChoice {
+    id: string,
+    name: string,
+    icon: image,
+    tint: color,
+    // Se puede usar ya (el SMS necesita permiso en el celular).
+    ready: bool,
+    // Se manda sin tocar el celular; si no, la app se abre allá con el mensaje listo.
+    direct: bool,
+}
+
+// A quién va el mensaje nuevo.
+export struct Recipient {
+    name: string,
+    initials: string,
+    tint: color,
+    numbers: [NumberChoice],
+    // Un número escrito a mano, no de la libreta.
+    loose: bool,
 }

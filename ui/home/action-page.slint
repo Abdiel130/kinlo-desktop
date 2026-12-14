@@ -2,13 +2,14 @@
 // Copyright (C) 2026 Abdiel Chávez
 //
 // La pantalla de una acción, que crece desde su mosaico. Todas comparten el encabezado (volver,
-// ícono, título); el contenido es propio de cada una. Por ahora solo «Ajustes» tiene el suyo: las
+// ícono, título); el contenido es propio de cada una. «Ajustes» y «Mensajes» tienen el suyo: las
 // demás muestran el mismo marcador hasta que se diseñen en su propia etapa.
 
 import { Theme, Type, Space, Radius } from "../theme.slint";
 import { ActionDef, ActionId, PhoneItem, PresenceMode } from "../types.slint";
 import { Rise, Label, Icon, Card } from "../components/decor.slint";
 import { Pill, Switch, Segment, IconButton, Keycap } from "../components/controls.slint";
+import { MessagesPage } from "messages-page.slint";
 
 component PageHeader {
     in property <ActionDef> def;
@@ -297,6 +298,7 @@ component PhoneSettings {
 export component ActionPage {
     in property <ActionDef> def;
     in property <PhoneItem> phone;
+    in property <bool> linked;
     // El contenido puede entrar: la forma ya creció.
     in property <bool> shown;
     callback back();
@@ -335,7 +337,16 @@ export component ActionPage {
             }
         }
 
-        if root.def.id != ActionId.settings: ComingSoon {
+        if root.def.id == ActionId.messages: MessagesPage {
+            vertical-stretch: 1;
+            shown: root.shown;
+            linked: root.linked;
+            back => {
+                root.back();
+            }
+        }
+
+        if root.def.id != ActionId.settings && root.def.id != ActionId.messages: ComingSoon {
             vertical-stretch: 1;
             def: root.def;
             shown: root.shown;

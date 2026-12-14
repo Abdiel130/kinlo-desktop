@@ -40,8 +40,10 @@ Principio rector: **antes de crear algo, busca lo que ya existe.**
 ```
 
 Corre formato, clippy, pruebas y la sintaxis de los scripts: lo mismo que CI en
-cada PR. Si aquí pasa, en el PR también (salvo el código exclusivo de Windows,
-que solo se revisa en el runner de Windows).
+cada PR. En Linux también pasa clippy sobre el código de Windows (requiere
+`rustup target add x86_64-pc-windows-msvc`); las pruebas de Windows solo corren
+en su runner de CI. Nunca se silencia `dead_code` en una plataforma sin darle
+ahí el equivalente real.
 
 - Kinlo se entrega en **Linux y Windows**, y debe funcionar igual de bien en
   los dos. Todo lo que toque red, archivos o procesos se piensa para ambos: por

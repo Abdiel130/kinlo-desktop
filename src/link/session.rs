@@ -2,13 +2,16 @@
 // Copyright (C) 2026 Abdiel Chávez
 //! Una sesión con un celular: saludo, emparejamiento, latidos y mensajes.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
-use tokio::sync::mpsc;
+use serde_json::Value;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
 use super::connection::{Connection, ReadEnd};
 use crate::identity::Fingerprint;
+use crate::notify::{AppMeta, Notice, NotifUpdate};
 use crate::pairing;
 use crate::presence::{PresenceBoard, now_window};
 use crate::protocol::message::{BatteryState, Hello, Message, Proof, Welcome};
@@ -68,15 +71,72 @@ pub enum SessionEvent {
     Ble(bool),
     /// El celular mandó otro `sys.welcome` (llave de presencia renovada, ajustes…).
     Welcome(Welcome),
+    Notifications(NotifUpdate),
+}
+
+/// Por qué una orden al celular no se cumplió.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum OrderError {
+    #[error("no hay sesión con el celular")]
+    Disconnected,
+    #[error("el celular no respondió a tiempo")]
+    Timeout,
+    /// El celular respondió con un error del protocolo (`no_access`, `failed`…).
+    #[error("el celular respondió {0}")]
+    Refused(String),
+}
+
+/// La respuesta a una orden: el cuerpo de su `sys.result`.
+pub type OrderResult = Result<Value, OrderError>;
+
+/// Una orden para el celular y por dónde avisar su respuesta. Si la sesión termina antes, el
+/// aviso se suelta sin respuesta: eso es [`OrderError::Disconnected`].
+#[derive(Debug)]
+pub struct Order {
+    pub message: Message,
+    pub reply: oneshot::Sender<OrderResult>,
 }
 
 /// Órdenes para una sesión viva.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Control {
     /// Desvincular: avisar al celular y cerrar.
     Revoke,
     /// Cerrar sin desvincular.
     Stop,
+    Order(Order),
+}
+
+/// Un `sys.result` como respuesta a una orden.
+fn order_result(body: Value) -> OrderResult {
+    let ok = body.get("ok").and_then(Value::as_bool).unwrap_or(false);
+    if ok {
+        return Ok(body);
+    }
+    let code = body
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or("failed")
+        .to_owned();
+    Err(OrderError::Refused(code))
+}
+
+/// Un mensaje de notificaciones, ya decodificado (con sus imágenes) para la UI.
+fn notification_update(message: Message) -> Option<NotifUpdate> {
+    let now = std::time::Instant::now();
+    Some(match message {
+        Message::NotifState(state) => NotifUpdate::snapshot(state, now),
+        Message::NotifPosted(posted) => {
+            let posted = *posted;
+            NotifUpdate::Posted {
+                item: Box::new(Notice::from_protocol(posted.item, now)),
+                alert: posted.alert,
+            }
+        }
+        Message::NotifRemoved(keys) => NotifUpdate::Removed(keys.keys),
+        Message::NotifApp(app) => NotifUpdate::App(AppMeta::from_protocol(app)),
+        _ => return None,
+    })
 }
 
 /// Saludo de esta PC.
@@ -169,6 +229,8 @@ pub async fn run(
     ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut presence_check = interval(PRESENCE_CHECK);
     presence_check.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    // Órdenes enviadas que esperan su `sys.result`, por id del mensaje.
+    let mut pending: HashMap<u64, oneshot::Sender<OrderResult>> = HashMap::new();
 
     loop {
         tokio::select! {
@@ -199,8 +261,17 @@ pub async fn run(
                         conn.close_with(reason::UNPAIRED).await;
                         return SessionEnd::Revoked;
                     }
-                    // Respuestas sin orden pendiente y eventos que esta versión no conoce.
-                    _ => {}
+                    Message::Result(_) => {
+                        if let Some(reply) = envelope.re.and_then(|re| pending.remove(&re)) {
+                            let _ = reply.send(order_result(envelope.body));
+                        }
+                    }
+                    other => {
+                        if let Some(update) = notification_update(other) {
+                            emit(SessionEvent::Notifications(update));
+                        }
+                        // Lo demás son eventos que esta versión no conoce.
+                    }
                 }
             }
             _ = ping.tick() => {
@@ -223,6 +294,17 @@ pub async fn run(
             }
             order = control.recv() => {
                 return match order {
+                    Some(Control::Order(order)) => {
+                        // Las que ya nadie espera (se venció su plazo) no ocupan memoria.
+                        pending.retain(|_, reply| !reply.is_closed());
+                        match conn.send(&order.message, None).await {
+                            Ok(id) => {
+                                pending.insert(id, order.reply);
+                                continue;
+                            }
+                            Err(end) => end.into(),
+                        }
+                    }
                     Some(Control::Revoke) => {
                         let _ = conn.send(&Message::PairRevoke, None).await;
                         conn.close_with(reason::UNPAIRED).await;

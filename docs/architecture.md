@@ -147,7 +147,7 @@ Un solo ejecutable `kinlo` (`kinlo.exe` en Windows) con:
 | Presencia | Escaneo BLE y validación del token | `btleplug`, `hmac`, `sha2` |
 | Enlace | Sesión, latidos, reconexión y órdenes por celular | `tokio` |
 | CLI / IPC | `kinlo like`, `kinlo next`… hablan con la instancia abierta | `clap`, `interprocess` |
-| Notificaciones | Notificaciones nativas del sistema | `notify-rust` |
+| Notificaciones | Bandeja de cada celular y avisos del sistema: freedesktop por D-Bus en Linux (respuesta en el aviso en KDE), centro de notificaciones de Windows | `dbus`, `windows`, `png` |
 | Datos | Configuración y dispositivos emparejados | `serde`, `directories` |
 
 **Atajos globales:** en lugar de capturar teclas (algo frágil en Wayland), se
@@ -173,6 +173,7 @@ instancia abierta recibe la orden por IPC local.
 | Escaneo del QR | CameraX + ZXing |
 | Spotify | Web API con OAuth PKCE; token en Keystore |
 | Notificaciones / WhatsApp lite | `NotificationListenerService` + `RemoteInput` |
+| Mensajes nuevos | `ContactsContract`, `SmsManager`, intents de cada app |
 | Redes permitidas | `ConnectivityManager` + SSID/BSSID del Wi-Fi actual |
 
 ## 8. Riesgos abiertos
@@ -227,3 +228,24 @@ lados.
 Toda la red corre en **un solo hilo** con un runtime `tokio` de un hilo,
 separado del de la UI. En reposo hay un latido cada 10 s por celular y, si hay
 Bluetooth, un escaneo BLE pasivo filtrado por el UUID de Kinlo.
+
+Los avisos del sistema tienen su propio hilo, dormido hasta que hay algo que
+mostrar o retirar; en Linux, otro más espera bloqueado los clics y respuestas.
+Las imágenes del celular (íconos y fotos de 64 px) se decodifican una sola vez
+en el hilo de red y la UI las convierte una sola vez para Slint.
+
+### Notificaciones: el celular manda, la PC refleja
+
+- El celular comparte solo lo que se puede descartar (nada fijo ni de Kinlo) y
+  manda una foto completa al conectar y luego solo cambios. Cada notificación
+  viaja con cuánto hace que llegó (`ageMs`), así no importa si los relojes no
+  coinciden.
+- Solo avisa (`alert`) lo que el celular avisó con sonido o vibración, y nunca
+  dos veces lo mismo; la PC además recuerda, mientras está abierta, qué ya avisó.
+  Reconectar muestra todo otra vez sin volver a avisar nada.
+- Al perder la sesión, la PC borra todo de memoria y retira sus avisos del
+  sistema. Al cerrar Kinlo también, y si se cerró de golpe, lo que quedó se
+  retira al volver a abrir (Windows por su historial; Linux por los números
+  anotados en la carpeta de la sesión, sin contenido).
+- Con la ventana al frente basta la Isla: no se duplica con un aviso del
+  sistema.

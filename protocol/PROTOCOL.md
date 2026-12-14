@@ -96,7 +96,7 @@ PC                                          Celular
 ```json
 { "protocol": 1, "name": "Pixel 8", "os": "android", "appVersion": "0.0.3",
   "paired": true, "autoReconnect": true, "presenceKey": "base64…",
-  "presence": { "ble": true }, "topics": ["battery"] }
+  "presence": { "ble": true }, "topics": ["battery", "notif"] }
 ```
 
 | Campo | Descripción |
@@ -266,13 +266,94 @@ El alcance es el de un control remoto, como el de Spotify en el auto: reproducir
 elegir playlist, ver y llenar la cola, buscar y dar «me gusta». No hay mensajes
 para crear ni editar playlists: eso se hace en la app de Spotify.
 
+### Notificaciones (fase 2)
+
+Las notificaciones son un tema de estado (`notif`), con eventos para no mandar la
+lista completa en cada cambio. El celular solo trabaja en ellas mientras hay
+alguna PC conectada.
+
+| Tipo | Dirección | Body |
+|---|---|---|
+| `notif.state` | cel → PC | `{ access, items[], apps[] }`: la foto completa |
+| `notif.posted` | cel → PC | `{ item, alert }`: nueva o actualizada (misma `key`) |
+| `notif.removed` | cel → PC | `{ keys[] }`: ya no está en el celular |
+| `notif.app` | cel → PC | Una app (ver abajo) |
+| `notif.dismiss` | PC → cel | `{ keys[] }` → `{}` |
+| `notif.reply` | PC → cel | `{ key, text }` → `{}` |
+
+- **`notif.state`** llega justo después de `sys.welcome` y cada vez que cambia
+  el permiso del celular para leer notificaciones. `access: false` significa
+  que el celular no tiene ese permiso: la PC lo dice y no muestra nada.
+- **`notif.posted`** con `alert: true` es algo que el celular avisó con sonido
+  o vibración: la PC también avisa. Con `alert: false` (una notificación
+  silenciosa o que solo se actualizó) se actualiza la lista sin avisar.
+- **La PC nunca vuelve a avisar** lo que ya avisó ni lo que llega en
+  `notif.state`: reconectar muestra la lista otra vez, sin avisos.
+- **Al perder la sesión**, la PC borra las notificaciones de la memoria y
+  retira las que mostró en el sistema.
+- Descartar desde la PC descarta en el celular; el celular responde con
+  `notif.removed` a **todas** sus PCs, así que todas quedan iguales.
+- **`notif.app`** presenta una app antes de su primera notificación en la
+  sesión, una sola vez: `{ app, name, icon?, tint? }`. `notif.state` trae las
+  de sus notificaciones en `apps[]`.
+- El celular solo comparte las notificaciones que se pueden descartar: las
+  fijas (música, servicios, llamadas en curso) y los resúmenes de grupo se
+  quedan fuera. Manda como mucho las 40 más recientes.
+
+Una notificación (`item`):
+
+```json
+{ "key": "0|com.whatsapp|1|…", "app": "com.whatsapp", "title": "Ana",
+  "text": "¿Vienes?", "ageMs": 4200, "conversation": true, "canReply": true,
+  "avatar": "base64…",
+  "messages": [ { "sender": "Ana", "text": "¿Vienes?", "ageMs": 4200, "me": false } ] }
+```
+
+| Campo | Descripción |
+|---|---|
+| `key` | Identificador de la notificación en el celular; opaco para la PC |
+| `app` | Paquete de la app (`com.whatsapp`) |
+| `ageMs` | Cuánto hace que llegó, medido por el celular al mandarla. Así no importa si los relojes no coinciden |
+| `conversation` | Es un chat (estilo mensajería de Android) |
+| `canReply` | Se puede responder con texto |
+| `avatar` | Opcional: foto del remitente, PNG de 64 px en base64 |
+| `messages` | Opcional: los últimos mensajes del chat (hasta 8), del más viejo al más nuevo. `me` marca los propios |
+
+Una app: `{ "app": "com.whatsapp", "name": "WhatsApp", "icon": "base64…", "tint": "#25D366" }`.
+`icon` es su ícono en PNG de 64 px; `tint`, su color de acento.
+
+### Mensajes (fase 2)
+
+| Tipo | Dirección | Body |
+|---|---|---|
+| `contacts.list` | PC → cel | `{}` → `{ access, channels[], items[] }` |
+| `msg.send` | PC → cel | `{ channel, to, text, name? }` → `{ delivery }` |
+
+- **`contacts.list`** devuelve los contactos con número, ordenados con los
+  favoritos primero y luego por nombre (hasta 3000). La PC los busca en su
+  memoria, sin preguntarle al celular en cada tecla, y los olvida al perder
+  la sesión. `access: false`: el celular no tiene permiso de leer contactos.
+- Un canal: `{ id, app, name, icon?, tint?, ready }`. `id` es `sms`,
+  `whatsapp`, `whatsapp_business`, `telegram` o `signal`. `ready: false`
+  dice que falta un permiso en el celular (enviar SMS).
+- Un contacto:
+  `{ id, name, starred, numbers: [ { number, kind, label? } ], channels[], direct[] }`.
+  `kind` es `mobile`, `home`, `work` u `other`. `channels` son los canales
+  donde el contacto tiene cuenta; `direct`, los que el celular puede usar
+  sin tocar nada (un chat reciente con respuesta directa).
+- **`msg.send`** manda `text` a `to` (un número) por `channel`. `delivery`:
+  - `sent`: salió sin tocar el celular (SMS o respuesta directa del chat).
+  - `opened`: el chat quedó listo en el celular con el texto escrito; falta
+    tocar «Enviar» allá. Pasa con WhatsApp cuando no hay un chat reciente.
+
+Errores de estas órdenes: `no_access` (falta un permiso en el celular),
+`not_found` (la notificación ya no existe), `cannot_reply`, `unavailable`
+(el canal no está instalado) y `failed`.
+
 ### Hub general (fase 2)
 
 | Tipo | Dirección | Body |
 |---|---|---|
-| `notif.new` | cel → PC | `{ key, app, title, text, canReply }` |
-| `notif.dismiss` | ambos | `{ key }` |
-| `notif.reply` | PC → cel | `{ key, text }` |
 | `clipboard.set` | ambos | `{ text }` |
 | `file.offer` / `file.accept` | ambos | `{ name, size, sha256 }`; el archivo viaja en una segunda conexión TLS al mismo puerto |
 

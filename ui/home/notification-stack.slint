@@ -3,7 +3,8 @@
 //
 // Notificaciones del celular agrupadas por app, como en Android. Cerrado, un grupo muestra la más
 // reciente con las demás apiladas detrás; un clic lo abre. Descartar algo lo encoge y lo desliza
-// antes de quitarlo, para que la lista nunca salte.
+// antes de quitarlo, para que la lista nunca salte; lo que se quita en el celular se va igual.
+// Un chat se responde desde «Mensajes», a un clic.
 
 import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
 import { NotificationGroup, NotificationItem } from "../types.slint";
@@ -74,7 +75,7 @@ component Dismiss {
 }
 
 // Algo que se va: se encoge y se desliza a la derecha antes de avisar que ya se fue.
-component Leaving inherits Rectangle {
+export component Leaving inherits Rectangle {
     clip: true;
     in-out property <bool> leaving;
     in property <length> full;
@@ -117,25 +118,66 @@ component Leaving inherits Rectangle {
     }
 }
 
+// Foto redonda del remitente.
+export component Avatar {
+    in property <image> source;
+    in property <length> size: 30px;
+    width: root.size;
+    height: root.size;
+
+    Rectangle {
+        border-radius: self.width / 2;
+        background: Theme.surface;
+        clip: true;
+        Image {
+            source: root.source;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+        }
+    }
+
+    // Un anillo fino separa la foto del fondo en ambos modos.
+    Rectangle {
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: Theme.hairline;
+    }
+}
+
 // Una notificación dentro de un grupo abierto.
 component ItemRow {
     in property <NotificationItem> item;
     in property <bool> first;
+    // Es la única del grupo: descartarla se lleva la tarjeta entera.
+    in property <bool> alone;
     callback dismiss();
+    callback dismiss-card();
+    callback open-chat();
 
-    private property <bool> leaving;
+    private property <bool> dismissed;
     height: shrink.height;
 
     // Ancestro de todo: así sabe del mouse aunque esté sobre el botón de descartar.
     hover := TouchArea {
+        mouse-cursor: root.item.chat ? pointer : default;
+        clicked => {
+            if root.item.chat {
+                root.open-chat();
+            }
+        }
+
         shrink := Leaving {
             x: 0;
             y: 0;
             width: parent.width;
-            leaving: root.leaving;
+            leaving: root.dismissed || root.item.leaving;
             full: row.preferred-height;
+            // Solo lo que se descartó aquí se le pide al celular; lo que él quitó ya se fue.
             gone => {
-                root.dismiss();
+                if root.dismissed {
+                    root.dismiss();
+                }
             }
 
             row := VerticalLayout {
@@ -156,6 +198,14 @@ component ItemRow {
 
                 HorizontalLayout {
                     spacing: Space.s2;
+                    if root.item.avatar.width > 0: VerticalLayout {
+                        alignment: start;
+                        padding-top: 1px;
+                        Avatar {
+                            source: root.item.avatar;
+                            size: 22px;
+                        }
+                    }
                     Text {
                         text: root.item.title;
                         font-size: Type.body - 1px;
@@ -166,7 +216,7 @@ component ItemRow {
                         vertical-alignment: center;
                     }
                     Rectangle {
-                        width: 44px;
+                        width: root.item.can-reply ? 104px : 44px;
                         height: 22px;
                         Label {
                             x: parent.width - self.width;
@@ -175,12 +225,27 @@ component ItemRow {
                             opacity: hover.has-hover ? 0 : 1;
                             animate opacity { duration: Motion.micro; }
                         }
+                        // Responder lleva al chat en «Mensajes», con el cursor listo.
+                        if root.item.can-reply: TextButton {
+                            x: parent.width - 24px - Space.s2 - self.width;
+                            y: (parent.height - self.height) / 2;
+                            text: @tr("RESPONDER");
+                            opacity: hover.has-hover ? 1 : 0;
+                            animate opacity { duration: Motion.micro; }
+                            clicked => {
+                                root.open-chat();
+                            }
+                        }
                         Dismiss {
                             x: parent.width - self.width;
                             y: (parent.height - self.height) / 2;
                             shown: hover.has-hover;
                             clicked => {
-                                root.leaving = true;
+                                if root.alone {
+                                    root.dismiss-card();
+                                } else {
+                                    root.dismissed = true;
+                                }
                             }
                         }
                     }
@@ -204,13 +269,15 @@ export component NotificationCard {
     in property <int> order;
     // Se está limpiando todo: esta tarjeta también se va, en su turno.
     in property <bool> clearing;
-    callback dismiss-item(int);
+    callback dismiss-item(string);
     callback dismiss-group();
+    callback open-chat(string);
 
     private property <bool> expanded;
-    private property <bool> leaving: root.clearing;
-    private property <int> count: root.group.items.length;
-    private property <NotificationItem> latest: root.count > 0 ? root.group.items[0] : { };
+    private property <bool> dismissed;
+    private property <bool> leaving: root.clearing || root.dismissed || root.group.leaving;
+    private property <int> count: root.group.count;
+    private property <NotificationItem> latest: root.group.latest;
     // Las tarjetas apiladas que asoman abajo cuando está cerrado.
     private property <length> peek: root.expanded ? 0 : root.count > 2 ? 12px : root.count > 1 ? 6px : 0;
     private property <length> card-height: (root.expanded ? expanded-body.preferred-height : compact-body.preferred-height) + header.preferred-height;
@@ -225,7 +292,9 @@ export component NotificationCard {
         delay: root.clearing ? 45ms * root.order : 0;
         full: root.card-height + root.peek + Space.s2;
         gone => {
-            root.dismiss-group();
+            if root.dismissed || root.clearing {
+                root.dismiss-group();
+            }
         }
 
         // Las de atrás: más angostas y más tenues conforme se alejan.
@@ -336,15 +405,15 @@ export component NotificationCard {
                                 x: parent.width - self.width;
                                 shown: touch.has-hover;
                                 clicked => {
-                                    root.leaving = true;
+                                    root.dismissed = true;
                                 }
                             }
                         }
                     }
                 }
 
-                // Cerrado: la más reciente, en dos líneas como mucho.
-                compact-body := VerticalLayout {
+                // Cerrado: la más reciente, en dos líneas como mucho, con la foto de quien escribe.
+                compact-body := HorizontalLayout {
                     x: 0;
                     width: parent.width;
                     y: head.height;
@@ -352,24 +421,35 @@ export component NotificationCard {
                     padding-left: Space.s3;
                     padding-right: Space.s3;
                     padding-bottom: Space.s3;
-                    spacing: 2px;
+                    spacing: Space.s2;
                     opacity: root.expanded ? 0 : 1;
                     animate opacity { duration: root.expanded ? 90ms : Motion.short; }
 
-                    Text {
-                        text: root.latest.title;
-                        font-size: Type.body - 1px;
-                        font-weight: 600;
-                        color: Theme.text-hi;
-                        overflow: elide;
+                    if root.latest.avatar.width > 0: VerticalLayout {
+                        alignment: start;
+                        padding-top: 2px;
+                        Avatar {
+                            source: root.latest.avatar;
+                        }
                     }
-                    Text {
-                        text: root.latest.text;
-                        font-size: Type.small;
-                        color: Theme.text-mid;
-                        wrap: word-wrap;
-                        overflow: elide;
-                        max-height: 2 * 18px;
+                    VerticalLayout {
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.latest.title;
+                            font-size: Type.body - 1px;
+                            font-weight: 600;
+                            color: Theme.text-hi;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.latest.text;
+                            font-size: Type.small;
+                            color: Theme.text-mid;
+                            wrap: word-wrap;
+                            overflow: elide;
+                            max-height: 2 * 18px;
+                        }
                     }
                 }
 
@@ -392,8 +472,15 @@ export component NotificationCard {
                     for item[i] in root.group.items: ItemRow {
                         item: item;
                         first: i == 0;
+                        alone: root.count <= 1;
                         dismiss => {
-                            root.dismiss-item(i);
+                            root.dismiss-item(item.key);
+                        }
+                        dismiss-card => {
+                            root.dismissed = true;
+                        }
+                        open-chat => {
+                            root.open-chat(item.key);
                         }
                     }
                 }
@@ -407,9 +494,12 @@ export component NotificationStack {
     in property <[NotificationGroup]> groups;
     in property <int> total;
     in property <bool> linked;
-    callback dismiss-item(int, int);
-    callback dismiss-group(int);
+    // Sin permiso en el celular para leer sus notificaciones.
+    in property <bool> no-access;
+    callback dismiss-item(string);
+    callback dismiss-group(string);
     callback clear-all();
+    callback open-chat(string);
 
     private property <bool> clearing;
 
@@ -468,8 +558,11 @@ export component NotificationStack {
                         group: group;
                         order: i;
                         clearing: root.clearing;
-                        dismiss-item(item) => {
-                            root.dismiss-item(i, item);
+                        dismiss-item(key) => {
+                            root.dismiss-item(key);
+                        }
+                        open-chat(key) => {
+                            root.open-chat(key);
                         }
                         dismiss-group => {
                             if root.clearing {
@@ -479,7 +572,7 @@ export component NotificationStack {
                                     root.clear-all();
                                 }
                             } else {
-                                root.dismiss-group(i);
+                                root.dismiss-group(group.app-id);
                             }
                         }
                     }
@@ -519,19 +612,19 @@ export component NotificationStack {
                     Icon {
                         width: 26px;
                         height: 26px;
-                        source: @image-url("../icons/check.svg");
+                        source: root.linked && root.no-access ? @image-url("../icons/bell-off.svg") : @image-url("../icons/check.svg");
                         tint: Theme.text-lo;
                     }
                 }
                 Text {
-                    text: root.linked ? @tr("Todo al día") : @tr("Sin conexión");
+                    text: !root.linked ? @tr("Sin conexión") : root.no-access ? @tr("Sin acceso a tus notificaciones") : @tr("Todo al día");
                     font-size: Type.body;
                     font-weight: 500;
                     color: Theme.text-hi;
                     horizontal-alignment: center;
                 }
                 Text {
-                    text: root.linked ? @tr("Lo que llegue a tu celular aparece aquí.") : @tr("Las notificaciones vuelven cuando tu celular esté cerca.");
+                    text: !root.linked ? @tr("Las notificaciones vuelven cuando tu celular esté cerca.") : root.no-access ? @tr("Dale permiso a Kinlo en tu celular: abre la app y toca «Notificaciones en tu PC».") : @tr("Lo que llegue a tu celular aparece aquí.");
                     font-size: Type.small;
                     color: Theme.text-mid;
                     horizontal-alignment: center;
