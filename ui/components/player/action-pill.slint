@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Píldora de acción con ícono y texto. Encendida se invierte (papel sobre tinta), siguiendo la
+// identidad «Latido», y responde con un encogimiento táctil al presionar.
+
+import { Theme, Type, Space, Motion } from "../../theme.slint";
+import { Icon } from "../decor.slint";
+
+export component ActionPill {
+    in property <string> text;
+    in property <image> icon;
+    // true si `icon` es un ícono de trazo de Kinlo (se colorea); false si es un bitmap de app.
+    in property <bool> monochrome: true;
+    in property <bool> active: false;
+    in property <bool> interactive: true;
+    // Atajo corto opcional para mostrar como tecla integrada.
+    in property <string> shortcut;
+    out property <bool> hovered: touch.has-hover && root.interactive;
+    callback clicked();
+
+    private property <length> inset: touch.pressed && root.interactive ? 1.5px : 0px;
+    animate inset {
+        duration: Motion.micro;
+        easing: ease-out;
+    }
+
+    height: 36px;
+    width: row.preferred-width;
+
+    Rectangle {
+        x: root.inset;
+        y: root.inset;
+        width: parent.width - root.inset * 2;
+        height: parent.height - root.inset * 2;
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: root.active ? Theme.text-hi : (root.hovered ? Theme.text-lo.with-alpha(0.65) : Theme.hairline);
+        background: root.active ? Theme.text-hi : (touch.pressed && root.interactive ? Theme.surface-raised : root.hovered ? Theme.surface-raised.with-alpha(Theme.dark ? 0.85 : 0.96) : Theme.surface-raised.with-alpha(Theme.dark ? 0.45 : 0.68));
+        animate background, border-color { duration: Motion.micro; }
+    }
+
+    row := HorizontalLayout {
+        padding-left: Space.s3;
+        padding-right: root.shortcut != "" ? Space.s2 + 2px : Space.s3 + 2px;
+        spacing: Space.s2;
+        alignment: center;
+
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            if root.monochrome: Icon {
+                width: 15px;
+                height: 15px;
+                source: root.icon;
+                tint: root.active ? Theme.bg : (root.hovered ? Theme.text-hi : Theme.text-mid);
+                animate tint { duration: Motion.micro; }
+            }
+            if !root.monochrome: Image {
+                width: 16px;
+                height: 16px;
+                source: root.icon;
+                image-fit: contain;
+            }
+        }
+
+        Text {
+            text: root.text;
+            font-size: Type.small;
+            font-weight: root.active ? 600 : 500;
+            color: root.active ? Theme.bg : (root.hovered ? Theme.text-hi : Theme.text-mid);
+            vertical-alignment: center;
+            overflow: elide;
+            max-width: 170px;
+            animate color { duration: Motion.micro; }
+        }
+
+        if root.shortcut != "": Rectangle {
+            width: key-text.preferred-width + 8px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            background: root.active ? Theme.bg.with-alpha(0.18) : Theme.surface.with-alpha(0.75);
+            border-width: 1px;
+            border-color: root.active ? Theme.bg.with-alpha(0.28) : Theme.hairline;
+            key-text := Text {
+                text: root.shortcut;
+                font-family: Type.mono;
+                font-size: 9px;
+                font-weight: 500;
+                color: root.active ? Theme.bg : Theme.text-lo;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: root.interactive ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

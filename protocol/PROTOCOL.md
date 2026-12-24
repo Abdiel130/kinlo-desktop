@@ -255,44 +255,74 @@ temporizadores: cada cambio llega cuando Android lo avisa.
 | Tipo | Dirección | Body |
 |---|---|---|
 | `media.state` | cel → PC | La foto completa (ver abajo) |
-| `media.cover` | cel → PC | `{ id, image }`: una portada, antes del `media.state` que la usa |
+| `media.cover` | cel → PC | `{ id, image }`: una portada (JPEG hasta 256 px), antes del `media.state` que la usa |
+| `media.cover` (orden) | PC → cel | `{ id, size }` (`"large"`) → `{ id, image }`: portada en grande (JPEG hasta 640 px), solo con el reproductor completo abierto |
+| `media.actionIcon` | cel → PC | `{ id, image }`: ícono PNG de 64 px en base64 (de la app o de una acción), antes del `media.state` que lo usa |
 | `media.play` / `media.pause` / `media.next` / `media.previous` | PC → cel | `{}` → `{}` |
 | `media.seek` | PC → cel | `{ positionMs }` → `{}` |
 | `media.volume` | PC → cel | `{ percent }` → `{}` |
 | `media.like` / `media.unlike` | PC → cel | `{ uri? }` (sin `uri` = canción actual) → `{}` |
+| `media.action` | PC → cel | `{ id }` → `{}`: ejecuta una acción propia de la app (`PlaybackState.customActions`) |
+| `media.shuffle` | PC → cel | `{ on }` → `{}` |
+| `media.repeat` | PC → cel | `{ mode }` (`"off" \| "one" \| "all"`) → `{}` |
+| `media.speed` | PC → cel | `{ rate }` → `{}`: velocidad de reproducción (p. ej. `0.75` a `2.0`) |
+| `media.queue` | PC → cel | `{}` → `{ items: [ { id, title, artist } ] }`: próximas canciones de la cola |
+| `media.skipTo` | PC → cel | `{ queueId }` → `{}`: salta a un elemento de la cola por su `id` |
+| `media.sessions` | PC → cel | `{}` → `{ items: [ { app, appName, title, artist, isPlaying, active, icon? } ] }`: apps con sesión activa |
+| `media.use` | PC → cel | `{ app }` → `{}`: elige qué app se controla (`""` vuelve a automática) |
+| `media.open` | PC → cel | `{}` → `{ delivery }` (`"opened"` \| `"notified"`): abre en el celular la app que suena |
+| `media.lyrics` | PC → cel | `{}` → `{ kind, text?, source? }`: letra de la canción actual, solo bajo demanda cuando el panel de letra está visible |
 
 ```json
 { "active": true, "app": "com.spotify.music", "appName": "Spotify",
+  "appIcon": "app:com.spotify.music",
   "track": { "title": "Luz de neón", "artists": ["Satélite Norte"],
              "album": "Norte", "durationMs": 221000, "cover": "9f2c41d0" },
-  "positionMs": 83000, "isPlaying": true, "volume": 60,
-  "canSeek": true, "canNext": true, "canPrevious": true,
-  "canLike": false, "isLiked": null }
+  "positionMs": 83000, "isPlaying": true, "speed": 1.0, "canSpeed": false,
+  "volume": 60, "canSeek": true, "canNext": true, "canPrevious": true,
+  "canLike": false, "isLiked": null, "shuffle": null, "repeat": null,
+  "actions": [ { "id": "save", "name": "Guardar", "icon": "act:a1b2c3d4" } ],
+  "output": { "kind": "bluetooth", "name": "WH-1000XM5" },
+  "hasQueue": true, "sessions": 2 }
 ```
 
 | Campo | Descripción |
 |---|---|
 | `active` | Hay algo cargado en el celular. `false`: no hay música y el resto se omite |
-| `app` / `appName` | La app que suena |
+| `app` / `appName` / `appIcon` | La app que suena y el id opcional de su ícono (enviado por `media.actionIcon`) |
 | `track.cover` | Opcional: id de la portada que llegó en `media.cover`. Sin él, la canción no trae portada |
 | `track.durationMs` | `0` si no se conoce (una transmisión en vivo) |
 | `positionMs` | Posición medida por el celular **al mandar** el mensaje |
+| `speed` / `canSpeed` | Velocidad actual de reproducción (por defecto `1.0`) y si la app permite cambiarla |
 | `volume` | Volumen de música del celular, de 0 a 100 (el del dispositivo, o el de la bocina si la app transmite a otra) |
 | `canSeek`, `canNext`, `canPrevious` | Lo que la app deja hacer ahora |
 | `canLike` | La app acepta «me gusta» desde fuera. Hoy solo las que lo publican en su sesión de medios |
 | `isLiked` | `null` o ausente si no se sabe |
+| `shuffle` / `repeat` | Opcionales: `bool` y `"off" \| "one" \| "all"` si la app los expone; ausentes o `null` si no |
+| `actions` | Acciones extra que publica la app (`id`, `name`, `icon?` con id de `media.actionIcon`) |
+| `output` | Opcional: salida de audio actual (`kind`: `"speaker" \| "wired" \| "bluetooth" \| "cast" \| "other"`, `name?`) |
+| `hasQueue` | Si la app publica cola en su sesión de medios |
+| `sessions` | Cuántas apps tienen sesión de medios activa en el celular |
 
 - **El tiempo no viaja cada segundo.** `media.state` sale solo cuando cambia
-  algo (canción, pausa, salto, volumen). La PC avanza la posición con su reloj
-  mientras `isPlaying` sea verdadero, y deja de avanzarla al perder la sesión.
-- **Portadas.** `media.cover` lleva un JPEG de hasta 256 px en base64. `id` es
-  un resumen corto de la imagen: el celular la manda una sola vez por sesión
-  y la PC guarda solo la última. Lo demás de la canción se repite en cada
-  `media.state` porque pesa poco.
+  algo (canción, pausa, salto, velocidad, volumen). La PC avanza la posición con
+  su reloj multiplicado por `speed` mientras `isPlaying` sea verdadero, y deja
+  de avanzarla al perder la sesión.
+- **Portadas e íconos.** `media.cover` lleva un JPEG de hasta 256 px en base64
+  de forma automática; al abrir el reproductor completo, la PC puede pedir la
+  versión `"large"` (hasta 640 px) con `media.cover { id, size: "large" }`.
+  `media.actionIcon` lleva PNG de 64 px en base64, una sola vez por sesión y por
+  `id`. La PC guarda solo la última portada.
+- **Letra bajo demanda.** El celular nunca empuja letras por su cuenta. Solo
+  busca y responde `media.lyrics` cuando la PC la pide porque el panel de letra
+  está visible. `kind` es `"synced"` (texto LRC en crudo), `"plain"` (texto sin
+  marcas de tiempo), `"instrumental"` o `"none"`; `source` indica el proveedor
+  (p. ej. `"LRCLIB"`).
 - **Órdenes.** El resultado de la orden solo dice si el celular se la pasó a
-  la app; el efecto se ve en el `media.state` siguiente. Errores:
-  `not_found` (ya no hay nada sonando), `unavailable` (la app no permite esa
-  acción) y `no_access` (falta el permiso de notificaciones en el celular).
+  la app (o los datos solicitados junto a `ok: true`); el efecto se ve en el
+  `media.state` siguiente. Errores: `not_found` (ya no hay nada sonando o ese
+  elemento ya no existe), `unavailable` (la app no permite esa acción) y
+  `no_access` (falta el permiso de notificaciones en el celular).
 - **Al perder la sesión** la PC borra la música de la memoria y esconde el
   reproductor.
 

@@ -11,6 +11,7 @@ mod island;
 mod keyed;
 mod launcher;
 mod player;
+mod sleep_timer;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -72,7 +73,7 @@ pub fn attach(window: &AppWindow) -> Controller {
     let launcher = launcher::Launcher::attach(window);
     let island = Rc::new(RefCell::new(island::IslandQueue::default()));
     let hub = hub::attach(window, Rc::clone(&launcher), Rc::clone(&island));
-    let player = player::attach(window);
+    let player = player::attach(window, Rc::clone(&island));
     let demo = demo::attach(window, launcher, island);
     window.set_code_seconds_left(pairing::CODE_LIFETIME_SECS);
 

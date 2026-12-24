@@ -121,15 +121,24 @@ busca el celular** y la manda una vez por canción.
 | Fuente | Qué da | Estado |
 |---|---|---|
 | **LRCLIB** (`lrclib.net`) | Letra sincronizada por línea (LRC) o simple. Gratis, sin llave ni cuenta | **Principal** |
-| Musixmatch | El plan gratis de su API da solo una parte de la letra y sin sincronizar; la sincronizada (`track.subtitle.get`, `richsync`) es de planes de pago | **Abierto: investigar** |
+| Musixmatch | El plan gratis de su API es solo de evaluación, trunca la letra (~30 %) y restringe las sincronizadas (`track.subtitle.get`, `richsync`) a planes de pago | **Descartado** |
 | Spotify | Sus letras salen de un endpoint privado, no de la Web API pública | Descartado (va contra sus términos) |
 | Sesión de medios de Android | No tiene campo de letra | No aplica |
 
-**Tarea abierta — Musixmatch como respaldo.** Confirmar con su documentación
-y condiciones actuales: (1) si algún plan sin costo da letra sincronizada
-completa, (2) si sus términos permiten mostrarla en una app GPL distribuida,
-(3) qué atribución pide. Si las tres salen bien, entra como segundo proveedor
-en la cadena; si no, se documenta aquí por qué no.
+**Investigación de Musixmatch (resuelta el 2026-12-17 — descartado):**
+1. **Plan sin costo:** es solo para evaluación y pruebas; devuelve únicamente un
+   fragmento (~30 %) de la letra simple y bloquea las letras sincronizadas
+   completas (`track.subtitle.get` / `richsync`) detrás de planes comerciales.
+2. **Términos y GPL:** prohíbe el uso comercial en el nivel gratis y sus
+   condiciones de redistribución y llaves de API no son compatibles con una app
+   GPL distribuida abiertamente sin contrato comercial.
+3. **Atribución:** exige logotipo/crédito obligatorio («Powered by Musixmatch»)
+   y script de rastreo de vistas, lo que además choca con la filosofía local de
+   Kinlo.
+
+Por eso LRCLIB queda como único proveedor inicial, detrás de la interfaz
+`LyricsProvider` + `LyricsResolver` por si más adelante aparece otra fuente
+libre compatible.
 
 **Riesgo legal.** Las letras tienen derechos de autor. LRCLIB es una base
 comunitaria: se anota en [licensing.md](licensing.md) antes de publicar, con

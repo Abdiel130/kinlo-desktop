@@ -109,23 +109,114 @@ export struct LicenseItem {
 // Todo lo que sigue lo llena Rust. Lo que el protocolo aún no transporta lo pone `ui::demo`
 // con la misma forma que tendrá el real.
 
+// Modo de repetición publicado por la app de música.
+export enum RepeatMode {
+    off,
+    one,
+    all,
+}
+
+// Dónde suena el audio del celular.
+export enum AudioOutputKind {
+    none,
+    speaker,
+    wired,
+    bluetooth,
+    cast,
+    other,
+}
+
+// Acción extra publicada por la app en su sesión de medios.
+export struct MediaActionItem {
+    id: string,
+    name: string,
+    icon: image,
+}
+
+// Próxima canción en la cola de reproducción.
+export struct QueueTrack {
+    // Id de la cola (en texto porque Android usa 64 bits).
+    id: string,
+    title: string,
+    artist: string,
+}
+
+// Una app con sesión de medios activa en el celular.
+export struct MediaSessionItem {
+    app: string,
+    app-name: string,
+    title: string,
+    artist: string,
+    playing: bool,
+    active: bool,
+    icon: image,
+}
+
+// En qué va la letra de la canción actual.
+export enum LyricsStatus {
+    idle,
+    loading,
+    synced,
+    plain,
+    instrumental,
+    none,
+}
+
+// Una línea de la letra.
+export struct LyricRow {
+    text: string,
+    time-ms: int,
+    has-time: bool,
+}
+
+// Estado del panel de letra.
+export struct LyricsState {
+    status: LyricsStatus,
+    lines: [LyricRow],
+    // Índice de la línea actual; -1 si aún no empieza.
+    active-index: int,
+    // Fuente de la letra (p. ej. "LRCLIB").
+    source: string,
+    // Cambia al cambiar de canción para reiniciar el desplazamiento.
+    track-key: string,
+}
+
+// Temporizador de pausa contado en la PC.
+export enum SleepTimerKind {
+    off,
+    minutes,
+    end-of-track,
+}
+
+export struct SleepTimerState {
+    kind: SleepTimerKind,
+    minutes-left: int,
+}
+
 // Lo que suena en el celular.
 export struct NowPlaying {
     // Hay algo cargado; si no, el reproductor no se muestra.
     active: bool,
+    app: string,
+    app-name: string,
+    app-icon: image,
     title: string,
     artist: string,
     album: string,
     // Portada; vacía mientras no llega, y entonces se pinta un degradado con `tint` y `tint-2`.
     art: image,
+    // Portada en grande (hasta 640 px), solo mientras el reproductor completo está abierto.
+    art-large: image,
     // Colores de la portada: tiñen el reproductor, el corazón y las barras de la Isla.
     tint: color,
     tint-2: color,
     // 0 si no se conoce (una transmisión en vivo).
     duration-ms: int,
-    // Dónde va la canción. Rust la avanza una vez por segundo mientras suena y hay sesión.
+    // Dónde va la canción. Rust la avanza cuando cambia el segundo o la línea de letra.
     position-ms: int,
     playing: bool,
+    speed: float,
+    can-speed: bool,
     // Volumen de música del celular, de 0 a 100.
     volume: int,
     can-seek: bool,
@@ -134,6 +225,16 @@ export struct NowPlaying {
     // La app acepta «me gusta» desde fuera; si no, el corazón no se muestra.
     can-like: bool,
     liked: bool,
+    can-shuffle: bool,
+    shuffle: bool,
+    can-repeat: bool,
+    repeat-mode: RepeatMode,
+    // Podcast o audiolibro (duración >= 20 min o app de podcasts): muestra saltos ±15/30 s.
+    long-form: bool,
+    output-kind: AudioOutputKind,
+    output-name: string,
+    has-queue: bool,
+    sessions: int,
 }
 
 // Una notificación del celular.
@@ -242,6 +343,8 @@ export enum ActivityKind {
     clipboard,
     ringing,
     charging,
+    // Aviso breve de música (se detuvo la música, se perdió la sesión, temporizador, abrir app).
+    music,
 }
 
 export struct IslandActivity {

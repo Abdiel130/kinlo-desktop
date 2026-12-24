@@ -7,11 +7,14 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
-El reproductor del tablero ya muestra la música real de tu celular, de
-cualquier app: título, artista, portada y el tiempo exacto. Lo controlas
-desde la PC (pausar, saltar, moverte en la canción y el volumen del
-celular), y lo que hagas en el celular se ve aquí al momento. Además,
-Kinlo gasta menos: deja de redibujarse cuando no lo estás viendo.
+## [0.5.0] - 2026-12-23
+
+El reproductor del tablero ahora muestra la música real de tu celular y se
+expande a un reproductor completo sin salir de la pantalla. Desde la PC
+puedes ver la portada en grande con su degradado ambiental, seguir la letra
+sincronizada, ver las próximas canciones en «Sigue», cambiar entre apps de
+audio y usar controles rápidos como velocidad, temporizador, aleatorio y
+repetir, mientras Kinlo sigue ahorrando recursos cuando no lo ves.
 
 ### Added
 - **Música real del celular**: el reproductor deja de ser de muestra y
@@ -19,27 +22,48 @@ Kinlo gasta menos: deja de redibujarse cuando no lo estás viendo.
   podcast. Si pausas o cambias de canción en el celular, la PC lo refleja
   al instante; al perder la conexión el reproductor se esconde y deja de
   contar el tiempo.
+- **Reproductor completo en el tablero**: un clic en el reproductor
+  flotante lo expande al centro del tablero con portada en alta resolución,
+  degradado ambiental continuo, barra de avance, volumen siempre accesible,
+  metadatos completos y atajos de teclado (espacio, flechas, `L`, `Y`, `N`,
+  `P` y `ESC`). Al cerrar vuelve al flotante sin saltos ni parpadeos, y
+  todo cabe en la ventana sin necesidad de desplazarse.
+- **Modo letra sincronizado**: activa la letra en la columna izquierda con
+  un clic o la tecla `Y`, con seguimiento automático línea por línea, salto
+  a cualquier verso con un clic y opción para explorar libremente y volver
+  a la línea actual. Solo se pide al celular mientras el panel está a la
+  vista y recuerda tu preferencia.
+- **Controles avanzados y acciones rápidas**: aleatorio y repetir con
+  indicador activo, saltos de −15 s / +30 s para podcasts y audiolibros,
+  selector de velocidad, temporizador de pausa contado desde la PC, salida
+  de audio visible en cabecera, acciones propias de la app, copiar título y
+  artista y abrir la app en el celular.
+- **Cola «Sigue» y selector de app**: muestra hasta las próximas tres
+  canciones en una bandeja horizontal lista para saltar a cualquiera con un
+  clic, y si hay varias apps con audio en el celular permite elegir cuál
+  controlar desde la cabecera.
 - **Volumen del celular desde la PC**: una bocina junto a los controles
   silencia con un clic, abre su barra al acercar el mouse y responde a la
   rueda. Es el volumen del celular de verdad, y si lo mueves allá también
   cambia aquí.
-- **Colores de la portada**: el reproductor toma los dos colores
-  principales de cada portada para su degradado, y al cambiar de canción
-  pasa a los nuevos con una transición suave mientras la portada entra con
-  un fundido.
+- **Colores de la portada**: tanto el reproductor flotante como el completo
+  y el panel de letra se tiñen con los dos colores principales de cada
+  portada, con difusión suave sin cortes que acompaña el crecimiento de la
+  tarjeta y se funde al cambiar de canción.
 
 ### Changed
-- **Controles que respetan a la app**: anterior, siguiente y la barra de
-  avance se apagan cuando la app del celular no los permite, como en una
-  transmisión en vivo. El corazón de «me gusta» solo aparece con las apps
-  que lo aceptan desde fuera; con Spotify llegará con su integración.
+- **Controles que respetan a la app**: solo se muestran las funciones que
+  la app del celular acepta, nunca botones grises sin acción. El corazón de
+  «me gusta», aleatorio, repetir, velocidad y la cola aparecen únicamente
+  cuando la sesión los ofrece.
 - **Animaciones que descansan**: el latido, las barras de música y el aviso
   del celular sonando siguen moviéndose mientras Kinlo se ve, aunque estés
   en otra ventana. Al minimizarlo, o si otra ventana lo tapa por completo,
   se quedan quietos y la ventana deja de redibujarse hasta que vuelve a
   verse.
-- **El tiempo de la canción cuesta menos**: avanza una vez por segundo y
-  solo mientras suena, en lugar de recalcularse en cada cuadro.
+- **El tiempo y las letras cuestan menos**: un solo reloj despierta justo
+  cuando cambia el segundo o la línea de la letra, nunca por cuadro, y con
+  el reproductor completo cerrado no queda trabajo ni memoria extra activa.
 
 ## [0.4.0] - 2026-12-08
 

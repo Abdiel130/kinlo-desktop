@@ -17,20 +17,46 @@ export component Morph {
     in property <length> from-radius: Radius.tile;
     in property <length> radius: Radius.card;
     in property <brush> fill: Theme.surface;
+    // Fondo teñido opcional (reproductor completo): crece y se transforma junto con la forma.
+    in property <bool> tinted: false;
+    in property <color> from-fill: Theme.surface-raised;
+    in property <color> tinted-fill: Theme.surface;
+    in property <color> tint;
+    in property <color> tint-2;
     in property <bool> open;
 
-    // Ya creció: el contenido puede entrar.
+    // Ya creció lo suficiente: el contenido puede empezar a entrar escalonado.
     out property <bool> settled;
+    // La animación de crecimiento terminó por completo (mano limpia para la portada viajera).
+    out property <bool> landed;
+    // La forma está yendo hacia su destino abierto (pasa a true un cuadro después de armarse).
+    out property <bool> expanded: root.stage == 2;
+    // La forma está volviendo a su origen.
+    out property <bool> closing: root.stage == 3;
+    // Último tramo del cierre: el origen ya puede reaparecer debajo sin parpadeo.
+    out property <bool> reveal-origin;
     // Hay algo en pantalla (creciendo, abierto o volviendo).
     out property <bool> busy: root.stage != 0;
+    out property <duration> grow-duration: root.grow;
+    out property <duration> shrink-duration: root.shrink;
 
     // 0 en reposo · 1 armada en el origen · 2 abierta · 3 volviendo al origen.
     private property <int> stage: 0;
     private property <duration> grow: 520ms;
     private property <duration> shrink: 380ms;
 
+    // Colores del degradado ambiental, fundidos sin saltos al cambiar de canción.
+    private property <color> glow-1: root.tint;
+    private property <color> glow-2: root.tint-2;
+    animate glow-1, glow-2 {
+        duration: Motion.medium;
+        easing: ease-in-out;
+    }
+
     changed open => {
         root.settled = false;
+        root.landed = false;
+        root.reveal-origin = false;
         if root.open {
             root.stage = 1;
         } else if root.stage != 0 {
@@ -48,10 +74,27 @@ export component Morph {
     }
 
     Timer {
-        interval: root.grow * 0.62;
+        interval: root.grow * 0.60;
         running: root.stage == 2 && !root.settled;
         triggered => {
             root.settled = true;
+        }
+    }
+
+    Timer {
+        interval: root.grow;
+        running: root.stage == 2 && !root.landed;
+        triggered => {
+            root.landed = true;
+        }
+    }
+
+    // Empieza a mostrar el origen justo antes de terminar el cierre para un relevo sin parpadeo.
+    Timer {
+        interval: root.shrink - 110ms;
+        running: root.stage == 3 && !root.reveal-origin;
+        triggered => {
+            root.reveal-origin = true;
         }
     }
 
@@ -60,6 +103,7 @@ export component Morph {
         running: root.stage == 3;
         triggered => {
             root.stage = 0;
+            root.reveal-origin = false;
         }
     }
 
@@ -71,13 +115,83 @@ export component Morph {
         height: root.from-height;
         border-radius: root.from-radius;
         opacity: 0;
-        background: root.fill;
-        border-width: 1px;
+        background: root.tinted ? transparent : root.fill;
+        border-width: root.tinted ? 0px : 1px;
         border-color: Theme.hairline;
-        drop-shadow-blur: 40px;
-        drop-shadow-offset-y: 12px;
+        drop-shadow-blur: root.tinted ? 0px : 44px;
+        drop-shadow-offset-y: root.tinted ? 0px : 14px;
         drop-shadow-color: Theme.shadow.with-alpha(Theme.shadow.alpha / 255 * 0.6);
         clip: true;
+
+        // Fondo ambiental continuo para Morph teñido: se disuelve suavemente en los últimos 110 ms
+        // del cierre dejando ver el reproductor flotante que ya espera al 100 % debajo.
+        if root.tinted: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: shape.border-radius;
+            background: root.stage == 2 ? root.tinted-fill : root.from-fill;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            opacity: root.stage == 3 && root.reveal-origin ? 0 : 1;
+            clip: true;
+
+            animate background {
+                duration: root.stage == 2 ? root.grow : root.shrink;
+                easing: ease-out;
+            }
+            animate opacity {
+                duration: root.stage == 3 && root.reveal-origin ? 110ms : 0ms;
+                easing: ease-out;
+            }
+
+            // Lavado diagonal limpio de 3 paradas (sin costuras entre segmentos) que muere en alfa 0.
+            Rectangle {
+                border-radius: shape.border-radius;
+                background: @linear-gradient(138deg,
+                    root.glow-1.with-alpha(Theme.dark ? 0.25 : 0.15) 0%,
+                    root.glow-2.with-alpha(Theme.dark ? 0.11 : 0.065) 44%,
+                    root.glow-2.with-alpha(0) 100%);
+            }
+
+            // Brillo principal tras la portada: cuadrado perfecto cuyo degradado llega a alfa 0 en
+            // 68 % (dentro del círculo inscrito 70.7 % de FemtoVG) para no cortar nunca el borde.
+            Rectangle {
+                private property <length> size: max(max(parent.width, parent.height) * 1.45, 360px);
+                width: self.size;
+                height: self.size;
+                x: -self.size * 0.34;
+                y: -self.size * 0.38;
+                background: @radial-gradient(circle,
+                    root.glow-1.with-alpha(Theme.dark ? 0.25 : 0.145) 0%,
+                    root.glow-1.with-alpha(Theme.dark ? 0.18 : 0.105) 14%,
+                    root.glow-1.with-alpha(Theme.dark ? 0.10 : 0.058) 28%,
+                    root.glow-1.with-alpha(Theme.dark ? 0.042 : 0.024) 42%,
+                    root.glow-1.with-alpha(Theme.dark ? 0.011 : 0.006) 56%,
+                    root.glow-1.with-alpha(0) 68%,
+                    root.glow-1.with-alpha(0) 100%);
+            }
+
+            // Contraluz suave del segundo color hacia la esquina opuesta al desplegarse en grande.
+            Rectangle {
+                private property <length> size: max(max(parent.width, parent.height) * 1.25, 320px);
+                width: self.size;
+                height: self.size;
+                x: parent.width - self.size * 0.56;
+                y: parent.height - self.size * 0.54;
+                opacity: root.stage == 2 ? 1 : 0;
+                animate opacity {
+                    duration: root.stage == 2 ? root.grow : root.shrink * 0.8;
+                    easing: ease-out;
+                }
+                background: @radial-gradient(circle,
+                    root.glow-2.with-alpha(Theme.dark ? 0.15 : 0.085) 0%,
+                    root.glow-2.with-alpha(Theme.dark ? 0.095 : 0.054) 16%,
+                    root.glow-2.with-alpha(Theme.dark ? 0.044 : 0.025) 34%,
+                    root.glow-2.with-alpha(Theme.dark ? 0.012 : 0.007) 52%,
+                    root.glow-2.with-alpha(0) 68%,
+                    root.glow-2.with-alpha(0) 100%);
+            }
+        }
 
         Lip {
             y: 0;
@@ -93,7 +207,7 @@ export component Morph {
             height: root.height;
             opacity: root.settled ? 1 : 0;
             animate opacity {
-                duration: root.settled ? Motion.short : 90ms;
+                duration: root.settled ? Motion.short : 110ms;
                 easing: ease-out;
             }
             @children
@@ -127,7 +241,10 @@ export component Morph {
                 }
             }
             out {
-                animate shape.opacity { duration: 160ms; }
+                animate shape.opacity {
+                    duration: root.tinted ? 0ms : 140ms;
+                    easing: ease-out;
+                }
             }
         }
     ]

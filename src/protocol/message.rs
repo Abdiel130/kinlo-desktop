@@ -237,22 +237,79 @@ pub struct MediaTrack {
     pub cover: Option<String>,
 }
 
-/// `media.state`: la foto completa de lo que suena en el celular.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MediaActionInfo {
+    pub id: String,
+    pub name: String,
+    pub icon: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MediaOutput {
+    pub kind: String,
+    pub name: Option<String>,
+}
+
+fn default_speed() -> f32 {
+    1.0
+}
+
+/// `media.state`: la foto completa de lo que suena en el celular.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MediaState {
     pub active: bool,
     pub app: Option<String>,
     pub app_name: Option<String>,
+    pub app_icon: Option<String>,
     pub track: Option<MediaTrack>,
     pub position_ms: u64,
     pub is_playing: bool,
+    #[serde(default = "default_speed")]
+    pub speed: f32,
+    pub can_speed: bool,
     pub volume: u8,
     pub can_seek: bool,
     pub can_next: bool,
     pub can_previous: bool,
     pub can_like: bool,
     pub is_liked: Option<bool>,
+    pub shuffle: Option<bool>,
+    pub repeat: Option<String>,
+    pub actions: Vec<MediaActionInfo>,
+    pub output: Option<MediaOutput>,
+    pub has_queue: bool,
+    pub sessions: u32,
+}
+
+impl Default for MediaState {
+    fn default() -> Self {
+        Self {
+            active: false,
+            app: None,
+            app_name: None,
+            app_icon: None,
+            track: None,
+            position_ms: 0,
+            is_playing: false,
+            speed: 1.0,
+            can_speed: false,
+            volume: 0,
+            can_seek: false,
+            can_next: false,
+            can_previous: false,
+            can_like: false,
+            is_liked: None,
+            shuffle: None,
+            repeat: None,
+            actions: Vec::new(),
+            output: None,
+            has_queue: false,
+            sessions: 0,
+        }
+    }
 }
 
 /// `media.cover`: una portada en JPEG (base64).
@@ -260,6 +317,98 @@ pub struct MediaState {
 pub struct MediaCover {
     pub id: String,
     pub image: String,
+}
+
+/// Pedido de portada en grande (`media.cover`, PC → cel).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaCoverRequest {
+    pub id: String,
+    pub size: String,
+}
+
+/// Respuesta de `media.cover` (orden).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaCoverResult {
+    pub id: String,
+    pub image: String,
+}
+
+/// `media.actionIcon`: ícono PNG de 64 px en base64.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaActionIcon {
+    pub id: String,
+    pub image: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaActionInvoke {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaShuffle {
+    pub on: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaRepeat {
+    pub mode: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MediaSpeed {
+    pub rate: f32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MediaQueueItem {
+    pub id: i64,
+    pub title: String,
+    pub artist: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaQueueResult {
+    pub items: Vec<MediaQueueItem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaSkipTo {
+    pub queue_id: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MediaSessionInfo {
+    pub app: String,
+    pub app_name: String,
+    pub title: String,
+    pub artist: String,
+    pub is_playing: bool,
+    pub active: bool,
+    pub icon: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaSessionsResult {
+    pub items: Vec<MediaSessionInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaUse {
+    pub app: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaLyricsResult {
+    pub kind: String,
+    pub text: Option<String>,
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -297,6 +446,8 @@ pub enum Message {
     MsgSend(SendMessage),
     MediaState(Box<MediaState>),
     MediaCover(MediaCover),
+    MediaCoverRequest(MediaCoverRequest),
+    MediaActionIcon(MediaActionIcon),
     MediaPlay,
     MediaPause,
     MediaNext,
@@ -305,6 +456,16 @@ pub enum Message {
     MediaVolume(Volume),
     MediaLike,
     MediaUnlike,
+    MediaAction(MediaActionInvoke),
+    MediaShuffle(MediaShuffle),
+    MediaRepeat(MediaRepeat),
+    MediaSpeed(MediaSpeed),
+    MediaQueue,
+    MediaSkipTo(MediaSkipTo),
+    MediaSessions,
+    MediaUse(MediaUse),
+    MediaOpen,
+    MediaLyrics,
     /// Un tipo que esta versión no conoce: se ignora o se responde `unknown_type`.
     Unknown(String),
 }
@@ -332,7 +493,8 @@ impl Message {
             Self::ContactsList => "contacts.list",
             Self::MsgSend(_) => "msg.send",
             Self::MediaState(_) => "media.state",
-            Self::MediaCover(_) => "media.cover",
+            Self::MediaCover(_) | Self::MediaCoverRequest(_) => "media.cover",
+            Self::MediaActionIcon(_) => "media.actionIcon",
             Self::MediaPlay => "media.play",
             Self::MediaPause => "media.pause",
             Self::MediaNext => "media.next",
@@ -341,6 +503,16 @@ impl Message {
             Self::MediaVolume(_) => "media.volume",
             Self::MediaLike => "media.like",
             Self::MediaUnlike => "media.unlike",
+            Self::MediaAction(_) => "media.action",
+            Self::MediaShuffle(_) => "media.shuffle",
+            Self::MediaRepeat(_) => "media.repeat",
+            Self::MediaSpeed(_) => "media.speed",
+            Self::MediaQueue => "media.queue",
+            Self::MediaSkipTo(_) => "media.skipTo",
+            Self::MediaSessions => "media.sessions",
+            Self::MediaUse(_) => "media.use",
+            Self::MediaOpen => "media.open",
+            Self::MediaLyrics => "media.lyrics",
             Self::Unknown(kind) => kind,
         }
     }
@@ -368,8 +540,16 @@ impl Message {
             Self::MsgSend(body) => to_value(body),
             Self::MediaState(body) => to_value(body),
             Self::MediaCover(body) => to_value(body),
+            Self::MediaCoverRequest(body) => to_value(body),
+            Self::MediaActionIcon(body) => to_value(body),
             Self::MediaSeek(body) => to_value(body),
             Self::MediaVolume(body) => to_value(body),
+            Self::MediaAction(body) => to_value(body),
+            Self::MediaShuffle(body) => to_value(body),
+            Self::MediaRepeat(body) => to_value(body),
+            Self::MediaSpeed(body) => to_value(body),
+            Self::MediaSkipTo(body) => to_value(body),
+            Self::MediaUse(body) => to_value(body),
             Self::Ping
             | Self::Pong
             | Self::PairRevoke
@@ -380,6 +560,10 @@ impl Message {
             | Self::MediaPrevious
             | Self::MediaLike
             | Self::MediaUnlike
+            | Self::MediaQueue
+            | Self::MediaSessions
+            | Self::MediaOpen
+            | Self::MediaLyrics
             | Self::Unknown(_) => empty_body(),
         };
         Envelope {
@@ -415,6 +599,7 @@ impl Message {
             "msg.send" => Self::MsgSend(from_value(body)?),
             "media.state" => Self::MediaState(Box::new(from_value(body)?)),
             "media.cover" => Self::MediaCover(from_value(body)?),
+            "media.actionIcon" => Self::MediaActionIcon(from_value(body)?),
             "media.play" => Self::MediaPlay,
             "media.pause" => Self::MediaPause,
             "media.next" => Self::MediaNext,
@@ -423,6 +608,16 @@ impl Message {
             "media.volume" => Self::MediaVolume(from_value(body)?),
             "media.like" => Self::MediaLike,
             "media.unlike" => Self::MediaUnlike,
+            "media.action" => Self::MediaAction(from_value(body)?),
+            "media.shuffle" => Self::MediaShuffle(from_value(body)?),
+            "media.repeat" => Self::MediaRepeat(from_value(body)?),
+            "media.speed" => Self::MediaSpeed(from_value(body)?),
+            "media.queue" => Self::MediaQueue,
+            "media.skipTo" => Self::MediaSkipTo(from_value(body)?),
+            "media.sessions" => Self::MediaSessions,
+            "media.use" => Self::MediaUse(from_value(body)?),
+            "media.open" => Self::MediaOpen,
+            "media.lyrics" => Self::MediaLyrics,
             other => Self::Unknown(other.to_owned()),
         })
     }
@@ -494,10 +689,11 @@ mod tests {
     #[test]
     fn unknown_types_are_kept_not_rejected() {
         let envelope: Envelope =
-            serde_json::from_str(r#"{"id":9,"type":"media.queue","body":{"x":1}}"#).expect("sobre");
+            serde_json::from_str(r#"{"id":9,"type":"future.event","body":{"x":1}}"#)
+                .expect("sobre");
         assert_eq!(
             Message::parse(&envelope).expect("mensaje"),
-            Message::Unknown("media.queue".into())
+            Message::Unknown("future.event".into())
         );
     }
 

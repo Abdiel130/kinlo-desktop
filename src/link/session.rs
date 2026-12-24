@@ -11,7 +11,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
 use super::connection::{Connection, ReadEnd};
 use crate::identity::Fingerprint;
-use crate::media::{Artwork, MediaUpdate};
+use crate::media::{ActionIcon, Artwork, MediaUpdate};
 use crate::notify::{AppMeta, Notice, NotifUpdate};
 use crate::pairing;
 use crate::presence::{PresenceBoard, now_window};
@@ -276,6 +276,11 @@ pub async fn run(
                     Message::MediaCover(cover) => {
                         if let Some(art) = Artwork::from_protocol(cover) {
                             emit(SessionEvent::Media(MediaUpdate::Cover(Box::new(art))));
+                        }
+                    }
+                    Message::MediaActionIcon(icon) => {
+                        if let Some(icon) = ActionIcon::from_protocol(icon) {
+                            emit(SessionEvent::Media(MediaUpdate::Icon(Box::new(icon))));
                         }
                     }
                     other => {

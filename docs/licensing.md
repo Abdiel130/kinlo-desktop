@@ -172,10 +172,14 @@ renombra, reordena ni quita canciones de playlists; para eso está la app de
 Spotify. Todo esto lo ofrece la Web API pública con permisos de usuario
 normales, y quedarse ahí mantiene a Kinlo lejos de «reemplazar» a Spotify.
 
-**Letras (planeado):** el celular las busca en LRCLIB, una base comunitaria y
-gratuita; las letras tienen derechos de autor de terceros. Antes de publicar
-hay que revisar sus condiciones, mostrar la fuente y decidir si va encendido
-de inicio. Detalle en [full-player.md](full-player.md).
+**Letras:** el celular las busca bajo demanda (solo mientras el panel de letra
+está visible en escritorio) en **LRCLIB** (`lrclib.net`), una base comunitaria
+y gratuita sin llave ni cuenta. Las letras pueden estar sujetas a derechos de
+autor de terceros; el panel muestra siempre la fuente («Letra: LRCLIB») y el
+modo letra inicia apagado por defecto. Se evaluó Musixmatch como respaldo y se
+descartó porque su plan gratuito trunca las letras (~30 %), restringe las
+sincronizadas a planes comerciales y exige script de rastreo incompatible con
+Kinlo. Detalle en [full-player.md](full-player.md).
 
 **Riesgos abiertos:**
 

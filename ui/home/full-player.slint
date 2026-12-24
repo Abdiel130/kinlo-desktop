@@ -1,0 +1,1161 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Reproductor completo: la canción actual en grande al centro del tablero, sobre el degradado
+// ambiental continuo de Morph. Todo cabe en pantalla sin scroll en cualquier tamaño de ventana:
+// cabecera con contexto, portada + identidad tipográfica, consola simétrica (barra, transporte al
+// centro, letra, corazón y volumen), franja de utilidades y bandeja horizontal «Sigue».
+
+import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
+import { NowPlaying, AudioOutputKind, MediaActionItem, QueueTrack, MediaSessionItem, SleepTimerState, SleepTimerKind } from "../types.slint";
+import { Label, Icon, Rise, Lip } from "../components/decor.slint";
+import { IconButton, Keycap } from "../components/controls.slint";
+import { Equalizer } from "../components/equalizer.slint";
+import { Format } from "../components/format.slint";
+import { PlayerArtwork } from "../components/player/artwork.slint";
+import { Scrubber } from "../components/player/scrubber.slint";
+import { Volume } from "../components/player/volume.slint";
+import { Heart } from "../components/player/heart.slint";
+import { Transport } from "../components/player/transport.slint";
+import { ActionPill } from "../components/player/action-pill.slint";
+import { PickerSheet, PickerRow } from "../components/player/picker-sheet.slint";
+
+// Una tarjeta compacta de «Sigue»: próxima canción en la cola, en fila horizontal sin scroll.
+component QueueCard {
+    in property <QueueTrack> item;
+    in property <int> position;
+    in property <bool> compact;
+    callback clicked();
+
+    private property <length> inset: touch.pressed ? 1.5px : 0px;
+    animate inset {
+        duration: Motion.micro;
+        easing: ease-out;
+    }
+
+    horizontal-stretch: 1;
+    height: root.compact ? 42px : 46px;
+
+    Rectangle {
+        x: root.inset;
+        y: root.inset;
+        width: parent.width - root.inset * 2;
+        height: parent.height - root.inset * 2;
+        border-radius: Radius.chip + 2px;
+        background: touch.has-hover ? Theme.surface-raised.with-alpha(0.85) : Theme.surface-raised.with-alpha(Theme.dark ? 0.32 : 0.50);
+        border-width: 1px;
+        border-color: touch.has-hover ? Theme.text-lo.with-alpha(0.45) : Theme.hairline;
+        animate background, border-color { duration: Motion.micro; }
+    }
+
+    HorizontalLayout {
+        padding-left: Space.s2 + 2px;
+        padding-right: Space.s2 + 2px;
+        spacing: Space.s2;
+
+        Label {
+            width: 14px;
+            text: "\{root.position}";
+            font-size: 10px;
+            color: touch.has-hover ? Theme.text-hi : Theme.text-lo;
+            horizontal-alignment: center;
+            animate color { duration: Motion.micro; }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+            Text {
+                text: root.item.title;
+                font-size: root.compact ? Type.small - 1px : Type.small;
+                font-weight: 500;
+                color: Theme.text-hi;
+                overflow: elide;
+            }
+            if root.item.artist != "": Text {
+                text: root.item.artist;
+                font-size: 11px;
+                color: Theme.text-mid;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 12px;
+                height: 12px;
+                source: @image-url("../icons/play.svg");
+                tint: Theme.text-hi;
+                opacity: touch.has-hover ? 1 : 0;
+                animate opacity { duration: Motion.micro; }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component FullPlayer {
+    in property <NowPlaying> track;
+    in property <bool> shown;
+    // Oculta la portada interior mientras la portada viajera llega por encima del Morph.
+    in property <bool> artwork-ready: true;
+    in property <bool> lyrics-enabled;
+    in property <[MediaActionItem]> actions;
+    in property <[QueueTrack]> queue;
+    in property <[MediaSessionItem]> sessions;
+    in property <SleepTimerState> sleep-timer;
+    // 0 cerrado · 1 velocidad · 2 temporizador · 3 selector de app (in-out para ESC desde Home).
+    in-out property <int> picker-kind: 0;
+
+    // Geometría compartida con HomeScreen para que la portada viajera aterrice en el píxel exacto.
+    in property <length> pad-x: root.compact ? Space.s5 : Space.s7;
+    in property <length> pad-y: root.tight ? Space.s4 : Space.s5;
+    in property <length> hero-gap: root.queue.length > 0 ? (root.tight ? Space.s3 : Space.s4) : clamp((root.height - 460px) * 0.24, Space.s3, Space.s8);
+    in property <length> art-size: root.queue.length > 0 ? (root.compact ? clamp(min(root.height * 0.24, root.width * 0.25), 118px, 156px) : clamp(min(root.height * 0.29, root.width * 0.25), 144px, 204px)) : clamp(min(root.height * 0.35, root.width * 0.30), 160px, 252px);
+
+    callback close();
+    callback toggle();
+    callback next();
+    callback previous();
+    callback like();
+    callback seek(float);
+    callback jump(int);
+    callback volume(int);
+    callback toggle-lyrics();
+    callback invoke-action(string);
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback set-speed(float);
+    callback skip-to(string);
+    callback load-sessions();
+    callback use-session(string);
+    callback copy-track();
+    callback open-app();
+    callback set-sleep-timer(string);
+
+    private property <bool> compact: root.width < 670px;
+    private property <bool> tight: root.height < 590px;
+    private property <bool> copied-flash: false;
+    private property <bool> heart-hot-wide: false;
+    private property <bool> heart-hot-compact: false;
+    private property <bool> vol-hot-wide: false;
+    private property <bool> vol-hot-compact: false;
+    private property <int> vol-shown: root.track.volume;
+
+    changed compact => {
+        root.lyrics-hot = false;
+        root.heart-hot-wide = false;
+        root.heart-hot-compact = false;
+        root.vol-hot-wide = false;
+        root.vol-hot-compact = false;
+        root.transport-tip = "";
+    }
+
+    private property <float> elapsed: root.track.duration-ms > 0 ? clamp(root.track.position-ms, 0, root.track.duration-ms) : max(root.track.position-ms, 0);
+    private property <float> progress: root.track.duration-ms > 0 ? root.elapsed / root.track.duration-ms : 0;
+    private property <image> best-art: root.track.art-large.width > 0 ? root.track.art-large : root.track.art;
+
+    // Colores fundidos igual que en el flotante, para acentos internos y sombras.
+    private property <color> tint: root.track.tint;
+    private property <color> tint-2: root.track.tint-2;
+    animate tint, tint-2 {
+        duration: Motion.medium;
+        easing: ease-in-out;
+    }
+
+    // Al cambiar de canción, los metadatos entran deslizándose como en el reproductor flotante.
+    private property <string> title-watch: root.track.title;
+    private property <bool> track-swap: false;
+    changed title-watch => {
+        root.track-swap = true;
+    }
+    Timer {
+        interval: 16ms;
+        running: root.track-swap;
+        triggered => {
+            root.track-swap = false;
+        }
+    }
+
+    // Confirmación breve en la píldora de copiar.
+    Timer {
+        interval: 1600ms;
+        running: root.copied-flash;
+        triggered => {
+            root.copied-flash = false;
+        }
+    }
+
+    // Etiqueta legible de velocidad.
+    private property <string> speed-label:
+        abs(root.track.speed - 0.75) < 0.04 ? "0.75×" :
+        abs(root.track.speed - 1.25) < 0.04 ? "1.25×" :
+        abs(root.track.speed - 1.5) < 0.04 ? "1.5×" :
+        abs(root.track.speed - 2.0) < 0.04 ? "2×" : "1×";
+
+    // Etiqueta del temporizador de pausa.
+    private property <string> sleep-label:
+        root.sleep-timer.kind == SleepTimerKind.minutes ? @tr("{} min", root.sleep-timer.minutes-left) :
+        root.sleep-timer.kind == SleepTimerKind.end-of-track ? @tr("Al terminar") :
+        @tr("Temporizador");
+
+    // Etiqueta e ícono de salida de audio (contexto informativo en la cabecera).
+    private property <string> output-label:
+        root.track.output-name != "" ? root.track.output-name :
+        root.track.output-kind == AudioOutputKind.speaker ? @tr("Bocina del celular") :
+        root.track.output-kind == AudioOutputKind.bluetooth ? @tr("Bluetooth") :
+        root.track.output-kind == AudioOutputKind.wired ? @tr("Audífonos") :
+        root.track.output-kind == AudioOutputKind.cast ? @tr("Transmisión") :
+        @tr("Audio del celular");
+
+    private property <image> output-icon:
+        root.track.output-kind == AudioOutputKind.cast ? @image-url("../icons/cast.svg") :
+        (root.track.output-kind == AudioOutputKind.bluetooth || root.track.output-kind == AudioOutputKind.wired) ? @image-url("../icons/headphones.svg") :
+        @image-url("../icons/volume.svg");
+
+    private property <string> status-eyebrow:
+        root.track.duration-ms == 0 ? @tr("EN VIVO") :
+        root.track.playing ? @tr("SONANDO AHORA") :
+        @tr("EN PAUSA");
+
+    // Pista contextual de atajo: solo aparece al pasar el mouse sobre un control.
+    private property <string> transport-tip: "";
+    private property <bool> lyrics-hot: false;
+    private property <string> hover-tip:
+        close-btn.hovered ? @tr("Cerrar · ESC") :
+        art-touch.has-hover ? @tr("Minimizar · ESC") :
+        app-touch.has-hover && root.track.sessions > 1 ? @tr("Cambiar de app") :
+        root.transport-tip != "" ? root.transport-tip :
+        root.lyrics-hot ? (root.lyrics-enabled ? @tr("Ocultar letra · Y") : @tr("Modo letra · Y")) :
+        (root.heart-hot-wide || root.heart-hot-compact) ? (root.track.liked ? @tr("Quitar me gusta · L") : @tr("Me gusta · L")) :
+        (root.vol-hot-wide || root.vol-hot-compact) ? @tr("Volumen · {}% · ↑ ↓", root.vol-shown) :
+        scrubber.hovered ? @tr("Avance · ← →") : "";
+
+    VerticalLayout {
+        padding-top: root.pad-y;
+        padding-bottom: root.pad-y;
+        spacing: 0px;
+
+        // ── Cabecera fija (36 px): app (+ selector si hay varias), salida y cierre ─────────
+        HorizontalLayout {
+            vertical-stretch: 0;
+            height: 36px;
+            padding-left: root.pad-x;
+            padding-right: root.pad-x;
+            spacing: Space.s2;
+
+            // Píldora de la app; con varias sesiones abre el selector con flecha giratoria.
+            app-chip := Rectangle {
+                width: app-row.preferred-width;
+                height: 34px;
+                y: 1px;
+                border-radius: self.height / 2;
+                background: app-touch.has-hover && root.track.sessions > 1 ? Theme.surface-raised : Theme.surface-raised.with-alpha(Theme.dark ? 0.55 : 0.72);
+                border-width: 1px;
+                border-color: root.picker-kind == 3 ? Theme.text-lo.with-alpha(0.65) : (app-touch.has-hover && root.track.sessions > 1 ? Theme.text-lo.with-alpha(0.55) : Theme.hairline);
+                animate background, border-color { duration: Motion.micro; }
+
+                app-row := HorizontalLayout {
+                    padding-left: Space.s2 + 2px;
+                    padding-right: Space.s3;
+                    spacing: Space.s2;
+                    alignment: center;
+
+                    if root.track.app-icon.width > 0: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 5px;
+                            clip: true;
+                            Image {
+                                source: root.track.app-icon;
+                                width: parent.width;
+                                height: parent.height;
+                                image-fit: cover;
+                            }
+                        }
+                    }
+
+                    if root.track.app-icon.width == 0: VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            width: 15px;
+                            height: 15px;
+                            source: @image-url("../icons/music.svg");
+                            tint: Theme.text-mid;
+                        }
+                    }
+
+                    Text {
+                        text: root.track.app-name != "" ? root.track.app-name : @tr("Música");
+                        font-size: Type.small;
+                        font-weight: 500;
+                        color: Theme.text-hi;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        max-width: root.compact ? 120px : 170px;
+                    }
+
+                    // En el completo las barras van junto al nombre de la app, no sobre la portada.
+                    if root.track.playing: VerticalLayout {
+                        alignment: center;
+                        Equalizer {
+                            height: 11px;
+                            bar: 2px;
+                            gap: 2px;
+                            playing: root.track.playing;
+                            color: root.tint;
+                        }
+                    }
+
+                    if root.track.sessions > 1: VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 13px;
+                            height: 13px;
+                            source: @image-url("../icons/chevron-down.svg");
+                            colorize: app-touch.has-hover || root.picker-kind == 3 ? Theme.text-hi : Theme.text-mid;
+                            rotation-angle: root.picker-kind == 3 ? 180deg : 0deg;
+                            animate rotation-angle {
+                                duration: Motion.medium;
+                                easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+                            }
+                            animate colorize { duration: Motion.micro; }
+                        }
+                    }
+                }
+
+                app-touch := TouchArea {
+                    enabled: root.track.sessions > 1;
+                    mouse-cursor: self.enabled ? pointer : default;
+                    clicked => {
+                        root.load-sessions();
+                        root.picker-kind = 3;
+                    }
+                }
+            }
+
+            // Salida de audio: etiqueta informativa discreta (claramente distinta de un botón).
+            if root.track.output-kind != AudioOutputKind.none: HorizontalLayout {
+                padding-left: Space.s2;
+                spacing: 6px;
+                alignment: start;
+
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        width: 14px;
+                        height: 14px;
+                        source: root.output-icon;
+                        tint: Theme.text-lo;
+                    }
+                }
+
+                Text {
+                    text: root.output-label;
+                    font-size: Type.small - 1px;
+                    font-weight: 400;
+                    color: Theme.text-mid;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    max-width: root.compact ? 110px : 175px;
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            // Pista discreta del atajo solo al pasar el mouse; en reposo muestra la tecla ESC.
+            Rectangle {
+                width: max(tip-lbl.preferred-width, esc-hint.preferred-width);
+                height: parent.height;
+
+                tip-lbl := Label {
+                    x: parent.width - self.width;
+                    y: (parent.height - self.height) / 2;
+                    text: root.hover-tip.to-uppercase();
+                    font-size: 10px;
+                    color: Theme.text-mid;
+                    opacity: root.hover-tip != "" ? 1 : 0;
+                    animate opacity { duration: Motion.micro; }
+                }
+
+                esc-hint := HorizontalLayout {
+                    x: parent.width - self.preferred-width;
+                    y: (parent.height - self.preferred-height) / 2;
+                    spacing: Space.s2;
+                    opacity: !root.compact && root.hover-tip == "" ? 0.85 : 0;
+                    animate opacity { duration: Motion.micro; }
+                    Keycap {
+                        text: @tr("ESC");
+                    }
+                }
+            }
+
+            close-btn := IconButton {
+                icon: @image-url("../icons/chevron-down.svg");
+                size: 36px;
+                icon-size: 18px;
+                tint: Theme.text-hi;
+                clicked => {
+                    root.close();
+                }
+            }
+        }
+
+        // Separación determinista entre cabecera y portada: garantiza 0 px de salto al aterrizar.
+        Rectangle {
+            vertical-stretch: 0;
+            height: root.hero-gap;
+            animate height {
+                duration: Motion.medium;
+                easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+            }
+        }
+
+        // ── Escenario principal: portada limpia + identidad tipográfica ───────────────────
+        HorizontalLayout {
+            vertical-stretch: 0;
+            height: root.art-size;
+            padding-left: root.pad-x;
+            padding-right: root.pad-x;
+            spacing: root.compact ? Space.s5 : Space.s7;
+
+            // Portada grande anclada exactamente en (pad-x, pad-y + 36px + hero-gap).
+            art-box := Rectangle {
+                horizontal-stretch: 0;
+                width: root.art-size;
+                height: root.art-size;
+                border-radius: 8px;
+                opacity: root.artwork-ready ? 1 : 0;
+                drop-shadow-blur: 32px;
+                drop-shadow-offset-y: 12px;
+                drop-shadow-color: Theme.dark ? root.tint.with-alpha(0.30) : Theme.shadow;
+                animate drop-shadow-color { duration: Motion.medium; }
+
+                PlayerArtwork {
+                    width: parent.width;
+                    height: parent.height;
+                    art: root.best-art;
+                    tint: root.tint;
+                    tint-2: root.tint-2;
+                    playing: root.track.playing;
+                    radius: 8px;
+                    placeholder-size: root.compact ? 42px : 56px;
+                    show-equalizer: false;
+                }
+
+                // Aro fino alrededor de la portada; se ilumina ligeramente al pasar el cursor.
+                Rectangle {
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: art-touch.has-hover ? Theme.text-hi.with-alpha(0.28) : Theme.hairline;
+                    animate border-color { duration: Motion.micro; }
+                }
+
+                art-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.close();
+                    }
+                }
+            }
+
+            // Identidad de la canción: ocupa todo el ancho libre a la derecha de la portada.
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                Rise {
+                    shown: root.shown;
+                    index: 0;
+
+                    VerticalLayout {
+                        padding-left: root.track-swap ? 14px : 0px;
+                        opacity: root.track-swap ? 0 : 1;
+                        spacing: root.tight ? Space.s1 + 2px : Space.s2;
+                        animate padding-left {
+                            duration: root.track-swap ? 0ms : Motion.medium + 80ms;
+                            easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                        }
+                        animate opacity { duration: root.track-swap ? 0ms : Motion.medium; }
+
+                        // Etiqueta mono de estado + insignias activas (velocidad / temporizador).
+                        HorizontalLayout {
+                            spacing: Space.s2;
+                            alignment: start;
+
+                            if root.track.duration-ms == 0: Rectangle {
+                                width: 6px;
+                                height: 6px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 3px;
+                                background: root.tint;
+                            }
+
+                            Label {
+                                text: root.status-eyebrow;
+                                font-size: 10px;
+                                color: root.track.duration-ms == 0 ? root.tint : Theme.text-lo;
+                            }
+
+                            if root.track.can-speed && abs(root.track.speed - 1.0) > 0.04: Label {
+                                text: "· \{root.speed-label}";
+                                font-size: 10px;
+                                color: root.tint;
+                            }
+
+                            if root.sleep-timer.kind != SleepTimerKind.off: Label {
+                                text: "· \{root.sleep-label.to-uppercase()}";
+                                font-size: 10px;
+                                color: root.tint;
+                            }
+                        }
+
+                        Text {
+                            text: root.track.title != "" ? root.track.title : @tr("Sin título");
+                            font-size: root.compact || root.tight ? 21px : 27px;
+                            font-weight: 600;
+                            letter-spacing: root.compact || root.tight ? -0.45px : -0.65px;
+                            color: Theme.text-hi;
+                            wrap: word-wrap;
+                        }
+
+                        if root.track.artist != "": Text {
+                            text: root.track.artist;
+                            font-size: root.compact || root.tight ? Type.body : Type.title;
+                            font-weight: 500;
+                            color: Theme.text-hi.with-alpha(0.82);
+                            wrap: word-wrap;
+                        }
+
+                        if root.track.album != "": Text {
+                            text: root.track.album;
+                            font-size: Type.small;
+                            color: Theme.text-mid;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Respiro flexible entre escenario y consola para distribuir el alto sin scroll.
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: root.tight ? Space.s3 : Space.s4;
+        }
+
+        // ── Consola de reproducción: barra de avance y controles simétricos ───────────────
+        Rise {
+            vertical-stretch: 0;
+            shown: root.shown;
+            index: 1;
+
+            VerticalLayout {
+                padding-left: root.pad-x;
+                padding-right: root.pad-x;
+                spacing: root.tight ? Space.s3 : Space.s4;
+
+                // Barra de avance de ancho completo con tiempos en mono.
+                VerticalLayout {
+                    spacing: 4px;
+                    scrubber := Scrubber {
+                        progress: root.progress;
+                        tint: root.tint;
+                        enabled: root.track.can-seek;
+                        rest-height: 5px;
+                        hot-height: 7px;
+                        knob-size: 16px;
+                        seek(f) => {
+                            root.seek(f);
+                        }
+                    }
+                    HorizontalLayout {
+                        Label {
+                            text: Format.clock(scrubber.preview >= 0 ? scrubber.preview * root.track.duration-ms : root.elapsed);
+                            font-size: 11px;
+                            color: scrubber.preview >= 0 ? Theme.text-hi : Theme.text-lo;
+                            animate color { duration: Motion.micro; }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+                        Label {
+                            text: root.track.duration-ms > 0 ? Format.clock(root.track.duration-ms) : "";
+                            font-size: 11px;
+                            color: Theme.text-lo;
+                        }
+                    }
+                }
+
+                // Consola en ancho normal: 3 zonas simétricas con transporte al centro exacto.
+                if !root.compact: Rectangle {
+                    height: 58px;
+
+                    // Izquierda: letra + corazón.
+                    HorizontalLayout {
+                        x: 0;
+                        y: (parent.height - self.preferred-height) / 2;
+                        width: self.preferred-width;
+                        spacing: Space.s2;
+
+                        VerticalLayout {
+                            alignment: center;
+                            lyrics-w := ActionPill {
+                                text: @tr("Letra");
+                                icon: @image-url("../icons/lyrics.svg");
+                                active: root.lyrics-enabled;
+                                shortcut: "Y";
+                                clicked => {
+                                    root.toggle-lyrics();
+                                }
+                                private property <bool> h: self.hovered;
+                                changed h => {
+                                    root.lyrics-hot = self.h;
+                                }
+                            }
+                        }
+
+                        if root.track.can-like: VerticalLayout {
+                            alignment: center;
+                            Heart {
+                                liked: root.track.liked;
+                                tint: root.tint;
+                                size: 40px;
+                                icon-size: 20px;
+                                clicked => {
+                                    root.like();
+                                }
+                                private property <bool> h: self.hovered;
+                                changed h => {
+                                    root.heart-hot-wide = self.h;
+                                }
+                            }
+                        }
+                    }
+
+                    // Centro matemático: transporte grande.
+                    transport-w := Transport {
+                        x: (parent.width - self.preferred-width) / 2;
+                        y: (parent.height - self.preferred-height) / 2;
+                        playing: root.track.playing;
+                        can-previous: root.track.can-previous;
+                        can-next: root.track.can-next;
+                        show-extras: true;
+                        can-shuffle: root.track.can-shuffle;
+                        shuffle: root.track.shuffle;
+                        can-repeat: root.track.can-repeat;
+                        repeat-mode: root.track.repeat-mode;
+                        tint: root.tint;
+                        large: true;
+                        previous => {
+                            root.previous();
+                        }
+                        toggle => {
+                            root.toggle();
+                        }
+                        next => {
+                            root.next();
+                        }
+                        toggle-shuffle => {
+                            root.toggle-shuffle();
+                        }
+                        cycle-repeat => {
+                            root.cycle-repeat();
+                        }
+                        private property <string> tip: self.hover-tip;
+                        changed tip => {
+                            root.transport-tip = self.tip;
+                        }
+                    }
+
+                    // Derecha: volumen siempre accesible.
+                    vol-w := Volume {
+                        x: parent.width - self.width;
+                        y: (parent.height - self.height) / 2;
+                        volume: root.track.volume;
+                        tint: root.tint;
+                        always-open: true;
+                        rail-width: clamp(root.width * 0.13, 88px, 128px);
+                        changed-volume(v) => {
+                            root.volume(v);
+                        }
+                        private property <bool> h: self.hovered;
+                        private property <int> d: self.displayed;
+                        changed h => {
+                            root.vol-hot-wide = self.h;
+                        }
+                        changed d => {
+                            root.vol-shown = self.d;
+                        }
+                    }
+                }
+
+                // Consola en ancho compacto: 2 filas equilibradas; nunca desaparece ningún control.
+                if root.compact: VerticalLayout {
+                    spacing: root.tight ? Space.s2 : Space.s3;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Transport {
+                            playing: root.track.playing;
+                            can-previous: root.track.can-previous;
+                            can-next: root.track.can-next;
+                            show-extras: true;
+                            can-shuffle: root.track.can-shuffle;
+                            shuffle: root.track.shuffle;
+                            can-repeat: root.track.can-repeat;
+                            repeat-mode: root.track.repeat-mode;
+                            tint: root.tint;
+                            large: !root.tight;
+                            previous => {
+                                root.previous();
+                            }
+                            toggle => {
+                                root.toggle();
+                            }
+                            next => {
+                                root.next();
+                            }
+                            toggle-shuffle => {
+                                root.toggle-shuffle();
+                            }
+                            cycle-repeat => {
+                                root.cycle-repeat();
+                            }
+                            private property <string> tip: self.hover-tip;
+                            changed tip => {
+                                root.transport-tip = self.tip;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Space.s2;
+
+                        VerticalLayout {
+                            alignment: center;
+                            ActionPill {
+                                text: @tr("Letra");
+                                icon: @image-url("../icons/lyrics.svg");
+                                active: root.lyrics-enabled;
+                                shortcut: "Y";
+                                clicked => {
+                                    root.toggle-lyrics();
+                                }
+                                private property <bool> h: self.hovered;
+                                changed h => {
+                                    root.lyrics-hot = self.h;
+                                }
+                            }
+                        }
+
+                        if root.track.can-like: VerticalLayout {
+                            alignment: center;
+                            Heart {
+                                liked: root.track.liked;
+                                tint: root.tint;
+                                size: 38px;
+                                icon-size: 19px;
+                                clicked => {
+                                    root.like();
+                                }
+                                private property <bool> h: self.hovered;
+                                changed h => {
+                                    root.heart-hot-compact = self.h;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Volume {
+                                volume: root.track.volume;
+                                tint: root.tint;
+                                always-open: true;
+                                rail-width: 112px;
+                                changed-volume(v) => {
+                                    root.volume(v);
+                                }
+                                private property <bool> h: self.hovered;
+                                private property <int> d: self.displayed;
+                                changed h => {
+                                    root.vol-hot-compact = self.h;
+                                }
+                                changed d => {
+                                    root.vol-shown = self.d;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Separador suave entre consola y utilidades.
+        Rectangle {
+            vertical-stretch: 0;
+            height: root.tight ? Space.s3 : Space.s4;
+        }
+
+        // ── Franja de utilidades y acciones extra ─────────────────────────────────────────
+        Rise {
+            vertical-stretch: 0;
+            shown: root.shown;
+            index: 2;
+
+            VerticalLayout {
+                padding-left: root.pad-x;
+                padding-right: root.pad-x;
+                spacing: root.tight ? Space.s2 + 2px : Space.s3;
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.hairline;
+                }
+
+                Rectangle {
+                    height: 38px;
+                    clip: true;
+
+                    TouchArea {
+                        scroll-event(event) => {
+                            if actions-flick.viewport-width > actions-flick.width && (event.delta-x != 0px || event.delta-y != 0px) {
+                                actions-flick.viewport-x = clamp(
+                                    actions-flick.viewport-x + (event.delta-x != 0px ? event.delta-x : event.delta-y),
+                                    -(actions-flick.viewport-width - actions-flick.width),
+                                    0px
+                                );
+                                return accept;
+                            }
+                            reject
+                        }
+
+                        actions-flick := Flickable {
+                            width: parent.width;
+                            height: parent.height;
+                            interactive: false;
+                            viewport-width: max(parent.width, actions-row.preferred-width);
+                            viewport-height: parent.height;
+
+                            actions-row := HorizontalLayout {
+                                x: actions-row.preferred-width < actions-flick.width ? (actions-flick.width - actions-row.preferred-width) / 2 : 0px;
+                                height: parent.height;
+                                spacing: Space.s2;
+                                alignment: start;
+
+                                // Saltos para podcasts y audiolibros.
+                                if root.track.long-form && root.track.can-seek: VerticalLayout {
+                                    alignment: center;
+                                    ActionPill {
+                                        text: @tr("-15 s");
+                                        icon: @image-url("../icons/rewind.svg");
+                                        clicked => {
+                                            root.jump(-15000);
+                                        }
+                                    }
+                                }
+
+                                if root.track.long-form && root.track.can-seek: VerticalLayout {
+                                    alignment: center;
+                                    ActionPill {
+                                        text: @tr("+30 s");
+                                        icon: @image-url("../icons/forward.svg");
+                                        clicked => {
+                                            root.jump(30000);
+                                        }
+                                    }
+                                }
+
+                                // Velocidad (solo si la app lo permite).
+                                if root.track.can-speed: VerticalLayout {
+                                    alignment: center;
+                                    ActionPill {
+                                        text: root.speed-label;
+                                        icon: @image-url("../icons/speed.svg");
+                                        active: abs(root.track.speed - 1.0) > 0.04;
+                                        clicked => {
+                                            root.picker-kind = 1;
+                                        }
+                                    }
+                                }
+
+                                // Temporizador de pausa (local en la PC).
+                                VerticalLayout {
+                                    alignment: center;
+                                    ActionPill {
+                                        text: root.sleep-label;
+                                        icon: @image-url("../icons/timer.svg");
+                                        active: root.sleep-timer.kind != SleepTimerKind.off;
+                                        clicked => {
+                                            root.picker-kind = 2;
+                                        }
+                                    }
+                                }
+
+                                // Acciones extra publicadas por la app en su sesión.
+                                for act in root.actions: VerticalLayout {
+                                    alignment: center;
+                                    ActionPill {
+                                        text: act.name;
+                                        icon: act.icon.width > 0 ? act.icon : @image-url("../icons/bolt.svg");
+                                        monochrome: act.icon.width == 0;
+                                        clicked => {
+                                            root.invoke-action(act.id);
+                                        }
+                                    }
+                                }
+
+                                // Copiar «Título — Artista».
+                                VerticalLayout {
+                                    alignment: center;
+                                    ActionPill {
+                                        text: root.copied-flash ? @tr("Copiado") : @tr("Copiar");
+                                        icon: root.copied-flash ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
+                                        active: root.copied-flash;
+                                        clicked => {
+                                            root.copied-flash = true;
+                                            root.copy-track();
+                                        }
+                                    }
+                                }
+
+                                // Abrir la app que suena en el celular.
+                                VerticalLayout {
+                                    alignment: center;
+                                    ActionPill {
+                                        text: @tr("Abrir en el celular");
+                                        icon: @image-url("../icons/external.svg");
+                                        clicked => {
+                                            root.open-app();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Respiro inferior cuando no hay cola para centrar visualmente todo el conjunto.
+        if root.queue.length == 0: Rectangle {
+            vertical-stretch: 1;
+            min-height: 0px;
+        }
+
+        // ── «Sigue»: bandeja horizontal con hasta 3 próximas canciones (cero scroll) ──────
+        if root.queue.length > 0: Rise {
+            vertical-stretch: 0;
+            shown: root.shown;
+            index: 3;
+
+            VerticalLayout {
+                padding-left: root.pad-x;
+                padding-right: root.pad-x;
+                padding-top: root.tight ? Space.s3 : Space.s4;
+
+                Rectangle {
+                    border-radius: Radius.inner;
+                    background: Theme.surface.with-alpha(Theme.dark ? 0.44 : 0.68);
+                    border-width: 1px;
+                    border-color: Theme.hairline;
+                    clip: true;
+
+                    Lip {
+                        y: 0;
+                        radius: Radius.inner;
+                    }
+
+                    VerticalLayout {
+                        padding: root.tight ? Space.s2 + 2px : Space.s3;
+                        spacing: Space.s2;
+
+                        HorizontalLayout {
+                            padding-left: Space.s1;
+                            Label {
+                                text: @tr("SIGUE");
+                                font-size: 10px;
+                                color: Theme.text-mid;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: Space.s2;
+                            for entry[i] in root.queue: QueueCard {
+                                item: entry;
+                                position: i + 1;
+                                compact: root.compact || root.tight;
+                                clicked => {
+                                    root.skip-to(entry.id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Hoja corta: velocidad ──────────────────────────────────────────────────────────────
+    PickerSheet {
+        width: parent.width;
+        height: parent.height;
+        open: root.picker-kind == 1;
+        title: @tr("VELOCIDAD");
+        tint: root.tint;
+        close => {
+            root.picker-kind = 0;
+        }
+        PickerRow {
+            title: "0.75×";
+            selected: abs(root.track.speed - 0.75) < 0.04;
+            tint: root.tint;
+            clicked => {
+                root.picker-kind = 0;
+                root.set-speed(0.75);
+            }
+        }
+        PickerRow {
+            title: @tr("1× · Normal");
+            selected: abs(root.track.speed - 1.0) < 0.04;
+            tint: root.tint;
+            clicked => {
+                root.picker-kind = 0;
+                root.set-speed(1.0);
+            }
+        }
+        PickerRow {
+            title: "1.25×";
+            selected: abs(root.track.speed - 1.25) < 0.04;
+            tint: root.tint;
+            clicked => {
+                root.picker-kind = 0;
+                root.set-speed(1.25);
+            }
+        }
+        PickerRow {
+            title: "1.5×";
+            selected: abs(root.track.speed - 1.5) < 0.04;
+            tint: root.tint;
+            clicked => {
+                root.picker-kind = 0;
+                root.set-speed(1.5);
+            }
+        }
+        PickerRow {
+            title: "2×";
+            selected: abs(root.track.speed - 2.0) < 0.04;
+            tint: root.tint;
+            clicked => {
+                root.picker-kind = 0;
+                root.set-speed(2.0);
+            }
+        }
+    }
+
+    // ── Hoja corta: temporizador de pausa ──────────────────────────────────────────────────
+    PickerSheet {
+        width: parent.width;
+        height: parent.height;
+        open: root.picker-kind == 2;
+        title: @tr("PAUSAR EN");
+        tint: root.tint;
+        close => {
+            root.picker-kind = 0;
+        }
+        PickerRow {
+            title: @tr("15 minutos");
+            selected: root.sleep-timer.kind == SleepTimerKind.minutes && root.sleep-timer.minutes-left <= 15;
+            tint: root.tint;
+            clicked => {
+                root.picker-kind = 0;
+                root.set-sleep-timer("15");
+            }
+        }
+        PickerRow {
+            title: @tr("30 minutos");
+            selected: root.sleep-timer.kind == SleepTimerKind.minutes && root.sleep-timer.minutes-left > 15 && root.sleep-timer.minutes-left <= 30;
+            tint: root.tint;
+            clicked => {
+                root.picker-kind = 0;
+                root.set-sleep-timer("30");
+            }
+        }
+        PickerRow {
+            title: @tr("60 minutos");
+            selected: root.sleep-timer.kind == SleepTimerKind.minutes && root.sleep-timer.minutes-left > 30;
+            tint: root.tint;
+            clicked => {
+                root.picker-kind = 0;
+                root.set-sleep-timer("60");
+            }
+        }
+        PickerRow {
+            title: @tr("Al terminar esta canción");
+            selected: root.sleep-timer.kind == SleepTimerKind.end-of-track;
+            tint: root.tint;
+            clicked => {
+                root.picker-kind = 0;
+                root.set-sleep-timer("end");
+            }
+        }
+        if root.sleep-timer.kind != SleepTimerKind.off: PickerRow {
+            title: @tr("Apagar temporizador");
+            selected: false;
+            tint: root.tint;
+            clicked => {
+                root.picker-kind = 0;
+                root.set-sleep-timer("off");
+            }
+        }
+    }
+
+    // ── Hoja corta: cambiar de app con sesión ──────────────────────────────────────────────
+    PickerSheet {
+        width: parent.width;
+        height: parent.height;
+        open: root.picker-kind == 3;
+        title: @tr("CAMBIAR DE APP");
+        tint: root.tint;
+        close => {
+            root.picker-kind = 0;
+        }
+        for session in root.sessions: PickerRow {
+            title: session.app-name;
+            detail: session.artist != "" ? "\{session.title} · \{session.artist}" : session.title;
+            selected: session.active;
+            icon: session.icon;
+            tint: root.tint;
+            clicked => {
+                root.picker-kind = 0;
+                root.use-session(session.app);
+            }
+        }
+        if root.sessions.length == 0: HorizontalLayout {
+            height: 44px;
+            padding-left: Space.s2;
+            Text {
+                text: @tr("Buscando apps activas…");
+                font-size: Type.small;
+                color: Theme.text-mid;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
