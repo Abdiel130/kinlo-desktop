@@ -4,6 +4,7 @@
 // Ventana de Kinlo. La Isla vive aquí, por encima de todas las pantallas, y es la única que pasa
 // de una a otra: al vincular, crece hasta cubrir la ventana y de ella sale el tablero.
 
+import { Ambient } from "components/pulse.slint";
 import "fonts/Geist-Regular.ttf";
 import "fonts/Geist-Medium.ttf";
 import "fonts/Geist-SemiBold.ttf";
@@ -11,7 +12,7 @@ import "fonts/GeistMono-Medium.ttf";
 import "fonts/InstrumentSerif-Italic.ttf";
 
 import { Theme, Type, Space, Motion } from "theme.slint";
-import { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, NowPlaying, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient } from "types.slint";
+import { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, NowPlaying, RepeatMode, AudioOutputKind, MediaActionItem, QueueTrack, MediaSessionItem, LyricsStatus, LyricRow, LyricsState, SleepTimerKind, SleepTimerState, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient } from "types.slint";
 import { MessageCenter } from "home/messages-page.slint";
 import { ToastWords } from "toast-words.slint";
 import { Island, IslandMode } from "components/island.slint";
@@ -22,7 +23,7 @@ import { StatusText } from "home/status-text.slint";
 import { SplashScreen } from "splash-screen.slint";
 import { AboutScreen, AboutButton } from "about-screen.slint";
 
-export { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, Theme, NowPlaying, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ActionCatalog, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient, MessageCenter, ToastWords }
+export { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, Theme, NowPlaying, RepeatMode, AudioOutputKind, MediaActionItem, QueueTrack, MediaSessionItem, LyricsStatus, LyricRow, LyricsState, SleepTimerKind, SleepTimerState, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ActionCatalog, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient, MessageCenter, ToastWords, Ambient }
 
 export component AppWindow inherits Window {
     title: @tr("Kinlo");
@@ -60,6 +61,13 @@ export component AppWindow inherits Window {
 
     // Tablero: lo que suena, las notificaciones, el celular de un vistazo y el lanzador.
     in property <NowPlaying> now-playing;
+    in-out property <bool> full-player-open;
+    in property <bool> media-lyrics-enabled;
+    in property <[MediaActionItem]> media-actions;
+    in property <[QueueTrack]> media-queue;
+    in property <[MediaSessionItem]> media-sessions;
+    in property <LyricsState> media-lyrics;
+    in property <SleepTimerState> media-sleep-timer;
     in property <[NotificationGroup]> notifications;
     in property <int> notification-total;
     in property <bool> notifications-blocked;
@@ -71,6 +79,21 @@ export component AppWindow inherits Window {
     callback media-previous();
     callback media-like();
     callback media-seek(float);
+    callback media-seek-ms(int);
+    callback media-jump(int);
+    callback media-volume(int);
+    callback media-full-open(bool);
+    callback media-toggle-lyrics();
+    callback media-action(string);
+    callback media-toggle-shuffle();
+    callback media-cycle-repeat();
+    callback media-set-speed(float);
+    callback media-skip-to(string);
+    callback media-load-sessions();
+    callback media-use-session(string);
+    callback media-copy();
+    callback media-open-app();
+    callback media-set-sleep-timer(string);
     callback dismiss-notification(string);
     callback dismiss-group(string);
     callback clear-notifications();
@@ -216,6 +239,13 @@ export component AppWindow inherits Window {
         phones: root.phones;
         active: root.active;
         now-playing: root.now-playing;
+        full-player-open <=> root.full-player-open;
+        media-lyrics-enabled: root.media-lyrics-enabled;
+        media-actions: root.media-actions;
+        media-queue: root.media-queue;
+        media-sessions: root.media-sessions;
+        media-lyrics: root.media-lyrics;
+        media-sleep-timer: root.media-sleep-timer;
         notifications: root.notifications;
         notification-total: root.notification-total;
         notifications-blocked: root.notifications-blocked;
@@ -236,6 +266,51 @@ export component AppWindow inherits Window {
         }
         media-seek(f) => {
             root.media-seek(f);
+        }
+        media-seek-ms(ms) => {
+            root.media-seek-ms(ms);
+        }
+        media-jump(ms) => {
+            root.media-jump(ms);
+        }
+        media-volume(v) => {
+            root.media-volume(v);
+        }
+        media-full-open(open) => {
+            root.media-full-open(open);
+        }
+        media-toggle-lyrics => {
+            root.media-toggle-lyrics();
+        }
+        media-action(id) => {
+            root.media-action(id);
+        }
+        media-toggle-shuffle => {
+            root.media-toggle-shuffle();
+        }
+        media-cycle-repeat => {
+            root.media-cycle-repeat();
+        }
+        media-set-speed(rate) => {
+            root.media-set-speed(rate);
+        }
+        media-skip-to(id) => {
+            root.media-skip-to(id);
+        }
+        media-load-sessions => {
+            root.media-load-sessions();
+        }
+        media-use-session(app) => {
+            root.media-use-session(app);
+        }
+        media-copy => {
+            root.media-copy();
+        }
+        media-open-app => {
+            root.media-open-app();
+        }
+        media-set-sleep-timer(choice) => {
+            root.media-set-sleep-timer(choice);
         }
         dismiss-notification(key) => {
             root.dismiss-notification(key);

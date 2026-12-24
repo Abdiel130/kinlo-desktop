@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// El corazón: al darle «me gusta» rebota y se llena con el color de la canción.
+
+import { Theme, Motion } from "../../theme.slint";
+import { Icon } from "../decor.slint";
+
+export component Heart {
+    in property <bool> liked;
+    in property <color> tint;
+    in property <length> size: 40px;
+    in property <length> icon-size: 20px;
+    callback clicked();
+
+    out property <bool> hovered: touch.has-hover;
+
+    width: root.size;
+    height: root.size;
+
+    private property <bool> pop;
+    private property <bool> bursting;
+    private property <duration> burst-start;
+    private property <float> burst: root.bursting ? clamp((animation-tick() - root.burst-start) / 560ms, 0, 1) : 1;
+    changed liked => {
+        root.pop = true;
+        if root.liked {
+            root.burst-start = animation-tick();
+            root.bursting = true;
+        }
+    }
+    Timer {
+        interval: 150ms;
+        running: root.pop;
+        triggered => {
+            root.pop = false;
+        }
+    }
+    Timer {
+        interval: 560ms;
+        running: root.bursting;
+        triggered => {
+            root.bursting = false;
+        }
+    }
+
+    Rectangle {
+        private property <float> eased: 1 - Math.pow(1 - root.burst, 3);
+        width: root.icon-size + 26px * self.eased;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1.5px;
+        border-color: root.tint.with-alpha(root.bursting ? 0.7 * (1 - root.burst) : 0);
+    }
+
+    Rectangle {
+        border-radius: self.width / 2;
+        background: touch.has-hover ? Theme.surface-raised : transparent;
+        animate background { duration: Motion.micro; }
+    }
+
+    Icon {
+        width: root.pop ? root.icon-size + 6px : root.icon-size;
+        height: self.width;
+        source: root.liked ? @image-url("../../icons/heart-fill.svg") : @image-url("../../icons/heart.svg");
+        tint: root.liked ? root.tint : touch.has-hover ? Theme.text-hi : Theme.text-mid;
+        animate width {
+            duration: root.pop ? 110ms : Motion.medium;
+            easing: cubic-bezier(0.34, 1.56, 0.5, 1);
+        }
+        animate tint { duration: Motion.short; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

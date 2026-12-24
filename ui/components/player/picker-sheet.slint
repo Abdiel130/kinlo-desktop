@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Hoja corta para elegir una opción rápida dentro del reproductor completo: velocidad,
+// temporizador de pausa, app con sesión o (más adelante) playlists. Entra con telón suave y
+// tarjeta elevándose con la curva `out` de «Latido».
+
+import { Theme, Type, Space, Radius, Motion } from "../../theme.slint";
+import { Label, Icon, Lip } from "../decor.slint";
+import { IconButton } from "../controls.slint";
+
+export struct PickerOption {
+    id: string,
+    title: string,
+    detail: string,
+    selected: bool,
+    icon: image,
+}
+
+export component PickerRow {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> selected;
+    in property <image> icon;
+    in property <color> tint: Theme.text-hi;
+    callback clicked();
+
+    private property <length> inset: touch.pressed ? 1.5px : 0px;
+    animate inset {
+        duration: Motion.micro;
+        easing: ease-out;
+    }
+
+    height: root.detail != "" ? 54px : 44px;
+
+    Rectangle {
+        x: root.inset;
+        y: root.inset;
+        width: parent.width - root.inset * 2;
+        height: parent.height - root.inset * 2;
+        border-radius: Radius.chip + 2px;
+        background: touch.has-hover ? Theme.surface-raised : (root.selected ? Theme.surface-raised.with-alpha(0.6) : transparent);
+        border-width: root.selected ? 1px : 0px;
+        border-color: Theme.hairline;
+        animate background { duration: Motion.micro; }
+    }
+
+    HorizontalLayout {
+        padding-left: Space.s3;
+        padding-right: Space.s3;
+        spacing: Space.s3;
+
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 8px;
+                clip: true;
+                Image {
+                    source: root.icon;
+                    width: parent.width;
+                    height: parent.height;
+                    image-fit: cover;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                text: root.title;
+                font-size: Type.body;
+                font-weight: root.selected ? 600 : 500;
+                color: Theme.text-hi;
+                overflow: elide;
+            }
+
+            if root.detail != "": Text {
+                text: root.detail;
+                font-size: Type.small - 1px;
+                color: Theme.text-mid;
+                overflow: elide;
+            }
+        }
+
+        if root.selected: VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 16px;
+                height: 16px;
+                source: @image-url("../../icons/check.svg");
+                tint: root.tint;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component PickerSheet {
+    in property <bool> open;
+    in property <string> title;
+    in property <[PickerOption]> options;
+    in property <color> tint: Theme.text-hi;
+    callback pick(string);
+    callback close();
+
+    private property <length> card-w: min(root.width - Space.s6 * 2, 348px);
+    private property <length> card-h: min(root.height - Space.s6 * 2, list.preferred-height);
+    private property <length> rest-y: (root.height - root.card-h) / 2;
+
+    visible: scrim.opacity > 0;
+
+    scrim := Rectangle {
+        opacity: 0;
+        background: Theme.dark ? #05060880 : #12131845;
+
+        TouchArea {
+            enabled: root.open;
+            clicked => {
+                root.close();
+            }
+        }
+
+        card := Rectangle {
+            width: root.card-w;
+            height: root.card-h;
+            x: (parent.width - self.width) / 2;
+            y: root.rest-y + 18px;
+            opacity: 0;
+            border-radius: Radius.inner + 4px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 16px;
+            drop-shadow-color: Theme.shadow;
+            clip: true;
+
+            TouchArea {
+                // Evita que un clic en la tarjeta cierre el telón.
+            }
+
+            Lip {
+                y: 0;
+                radius: Radius.inner + 4px;
+            }
+
+            list := VerticalLayout {
+                padding: Space.s3;
+                spacing: 2px;
+
+                HorizontalLayout {
+                    height: 36px;
+                    padding-left: Space.s2;
+                    padding-right: 2px;
+
+                    Label {
+                        horizontal-stretch: 1;
+                        text: root.title;
+                        font-size: 10px;
+                        color: Theme.text-mid;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: @image-url("../../icons/close.svg");
+                            size: 28px;
+                            icon-size: 14px;
+                            clicked => {
+                                root.close();
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.hairline;
+                }
+
+                Rectangle {
+                    height: 4px;
+                }
+
+                for opt in root.options: PickerRow {
+                    title: opt.title;
+                    detail: opt.detail;
+                    selected: opt.selected;
+                    icon: opt.icon;
+                    tint: root.tint;
+                    clicked => {
+                        root.pick(opt.id);
+                    }
+                }
+
+                @children
+            }
+        }
+    }
+
+    states [
+        shown when root.open: {
+            scrim.opacity: 1;
+            card.opacity: 1;
+            card.y: root.rest-y;
+            in {
+                animate scrim.opacity {
+                    duration: Motion.short;
+                    easing: ease-out;
+                }
+                animate card.opacity {
+                    duration: Motion.short;
+                    easing: ease-out;
+                }
+                animate card.y {
+                    duration: Motion.medium;
+                    easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                }
+            }
+            out {
+                animate scrim.opacity, card.opacity {
+                    duration: Motion.short * 0.75;
+                    easing: ease-in;
+                }
+                animate card.y {
+                    duration: Motion.short * 0.75;
+                    easing: ease-in;
+                }
+            }
+        }
+    ]
+}

@@ -116,6 +116,12 @@ archivo.
 - Al entrar, los elementos suben 8 px mientras aparecen, **escalonados 50 ms**.
   Al salir, lo hacen más rápido (70 % de la duración) y sin escalonar.
 - Nada se mueve sin motivo: cada animación cuenta un cambio de estado.
+- **Lo que se mueve sin parar descansa cuando no lo ves.** El Latido, las
+  barras de música y el celular sonando comparten un solo reloj (`Ambient`
+  en escritorio). Mientras la ventana se ve, aunque otra tenga el foco, todo
+  sigue moviéndose. Minimizada o tapada por completo, ese reloj se detiene
+  en una pose quieta (el punto en reposo, las barras de pie) y la ventana
+  deja de redibujarse; al volver a verse, todo sigue latiendo.
 
 ## 6. Interacción
 
@@ -199,9 +205,12 @@ está a un clic o a una tecla.
   asoman apiladas detrás; un clic lo abre. Descartar encoge y desliza antes de
   quitar, y «limpiar» se lleva las tarjetas escalonadas, así la lista nunca
   salta.
-- **Reproductor.** Se tiñe con el color de la portada (degradado desde la
-  izquierda y el corazón). El tiempo avanza solo entre un aviso del celular y
-  el siguiente; la barra se engrosa al acercarse y se arrastra.
+- **Reproductor.** Se tiñe con los dos colores de la portada (degradado
+  desde la izquierda) y pasa de una canción a otra con un fundido. El tiempo
+  avanza solo entre un aviso del celular y el siguiente; la barra se engrosa
+  al acercarse y se arrastra. La bocina silencia con un clic, abre su barra al
+  acercarse y responde a la rueda del mouse. El corazón solo aparece si la
+  app del celular acepta «me gusta» desde fuera.
 - **Sin sesión.** El encabezado cambia a los anillos buscándose con lo que pasa
   y el botón que lo arregla; lo que necesita al celular se atenúa.
 
@@ -241,7 +250,7 @@ Lo que se manda **directo** (SMS o un chat abierto) no toca el celular. Si no,
 la app se abre en el celular con el mensaje listo y basta tocar enviar: Android
 no deja mandar por otra app sin ese toque.
 
-Por ahora la música, los accesos rápidos y la Wi-Fi del tablero son de muestra
-(`src/ui/demo.rs`). Los celulares, su estado, su batería, las notificaciones y
-los mensajes son reales.
+Por ahora los accesos rápidos y la Wi-Fi del tablero son de muestra
+(`src/ui/demo.rs`). Los celulares, su estado, su batería, las notificaciones,
+los mensajes y la música son reales.
 

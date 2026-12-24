@@ -8,6 +8,7 @@ mod discovery;
 mod identity;
 mod link;
 mod logging;
+mod media;
 mod notify;
 mod pairing;
 mod presence;

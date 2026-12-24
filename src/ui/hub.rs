@@ -28,8 +28,8 @@ use crate::notify::toast::{Toast, ToastAction, ToastId, Toaster, Words};
 use crate::notify::{AppMeta, Notice, NotifUpdate, Picture};
 use crate::protocol::message::{ContactBook, Delivery, Keys, Message, Reply, SendMessage};
 use crate::{
-    ActionId, ActivityKind, AppWindow, ChannelChoice, ChatBubble, ChatItem, ChatThread, ContactRow,
-    ContactsState, IslandActivity, MessageCenter, NotificationGroup, NotificationItem,
+    ActionId, ActivityKind, Ambient, AppWindow, ChannelChoice, ChatBubble, ChatItem, ChatThread,
+    ContactRow, ContactsState, IslandActivity, MessageCenter, NotificationGroup, NotificationItem,
     NumberChoice, Recipient, SendProblem, SendState, ToastWords,
 };
 
@@ -157,7 +157,6 @@ pub struct Hub {
     echoes: HashMap<String, Vec<(String, Instant)>>,
 
     orders: HashMap<u64, Pending>,
-    next_ticket: u64,
 
     directory: Option<Directory>,
     query: String,
@@ -215,7 +214,6 @@ pub fn attach(
         bubbles: Rc::new(VecModel::default()),
         echoes: HashMap::new(),
         orders: HashMap::new(),
-        next_ticket: 0,
         directory: None,
         query: String::new(),
         hits: Vec::new(),
@@ -251,9 +249,26 @@ pub fn attach(
 fn track_focus(window: &AppWindow, focused: &Rc<Cell<bool>>) {
     use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
     let focused = Rc::clone(focused);
-    window.window().on_winit_window_event(move |_, event| {
-        if let WindowEvent::Focused(now) = event {
-            focused.set(*now);
+    let weak = window.as_weak();
+    // Tapada por completo por otras ventanas (solo X11 y macOS lo avisan).
+    let occluded = Cell::new(false);
+    window.window().on_winit_window_event(move |shown, event| {
+        match event {
+            WindowEvent::Focused(now) => focused.set(*now),
+            WindowEvent::Occluded(now) => occluded.set(*now),
+            // Al minimizar, Windows la deja en 0x0.
+            WindowEvent::Resized(_) => {}
+            _ => return EventResult::Propagate,
+        }
+        // Lo que se mueve sin parar solo corre mientras la ventana se ve, tenga o no el foco:
+        // minimizada o tapada, se queda quieto y deja de redibujarse (ver `Ambient`).
+        let size = shown.size();
+        let hidden = occluded.get() || shown.is_minimized() || size.width == 0 || size.height == 0;
+        if let Some(window) = weak.upgrade() {
+            let ambient = window.global::<Ambient>();
+            if ambient.get_awake() == hidden {
+                ambient.set_awake(!hidden);
+            }
         }
         EventResult::Propagate
     });
@@ -1065,8 +1080,7 @@ impl Hub {
     // ── Órdenes ──────────────────────────────────────────────────────────────────────────
 
     fn order(&mut self, phone: &str, message: Message, pending: Pending) {
-        self.next_ticket += 1;
-        let ticket = self.next_ticket;
+        let ticket = super::next_ticket();
         self.orders.insert(ticket, pending);
         match &self.link {
             Some(link) => link.send(Command::Order {

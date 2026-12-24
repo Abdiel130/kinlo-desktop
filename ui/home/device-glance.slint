@@ -7,6 +7,7 @@
 import { Theme, Type, Space, Motion } from "../theme.slint";
 import { PhoneItem, DeviceGlance, RingerMode } from "../types.slint";
 import { Label, Icon } from "../components/decor.slint";
+import { Ambient } from "../components/pulse.slint";
 
 // Pila dibujada: el relleno es el porcentaje; el rayo aparece al cargar.
 component BatteryGlyph {
@@ -83,7 +84,7 @@ component QuickToggle {
         duration: Motion.micro;
         easing: ease-out;
     }
-    private property <float> wave: root.live ? Math.mod(animation-tick() / 1ms, 1100) / 1100 : 0;
+    private property <float> wave: root.live ? Math.mod(Ambient.now, 1100) / 1100 : 0;
 
     height: 48px;
     opacity: root.enabled ? 1 : 0.4;

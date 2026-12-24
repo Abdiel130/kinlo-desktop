@@ -14,6 +14,7 @@ use super::session::{self, Control, Order, PresenceGate, SessionEnd, SessionEven
 use super::{Internal, PhoneStatus, SearchHint};
 use crate::discovery::{self, LocalNet};
 use crate::identity::Fingerprint;
+use crate::media::MediaUpdate;
 use crate::notify::NotifUpdate;
 use crate::presence::{PresenceBoard, now_window};
 use crate::protocol::message::Welcome;
@@ -451,6 +452,7 @@ impl Supervisor {
                 SessionEvent::Ble(ble) => Internal::Ble(key.clone(), ble),
                 SessionEvent::Welcome(welcome) => Internal::Welcome(key.clone(), welcome),
                 SessionEvent::Notifications(update) => Internal::Notifications(key.clone(), update),
+                SessionEvent::Media(update) => Internal::Media(key.clone(), update),
             };
             let _ = internal.send(message);
         };
@@ -490,6 +492,10 @@ impl Supervisor {
             self.key().to_owned(),
             NotifUpdate::Gone,
         ));
+        // Ni su música: el reproductor deja de contar el tiempo y se esconde.
+        let _ = self
+            .internal
+            .send(Internal::Media(self.key().to_owned(), MediaUpdate::Gone));
         log::info!("{}: sesión terminada: {end}", self.phone.name);
 
         if let Some(session) = pending {

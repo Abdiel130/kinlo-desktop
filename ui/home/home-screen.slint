@@ -2,19 +2,23 @@
 // Copyright (C) 2026 Abdiel Chávez
 //
 // El tablero: donde se pasa el día con Kinlo. Arriba a la izquierda, el celular al mando; a la
-// izquierda, el celular de un vistazo y sus notificaciones; al centro, el lanzador de acciones;
-// abajo, lo que suena. Una acción abierta crece desde su mosaico y vuelve a él con ESC.
+// izquierda, el celular de un vistazo y sus notificaciones (o la letra en modo letra); al centro,
+// el lanzador de acciones; abajo, lo que suena. Una acción o el reproductor completo crecen desde
+// su origen y vuelven a él con ESC.
 
-import { Theme, Type, Space, Motion } from "../theme.slint";
-import { PhoneItem, LinkStatus, PresenceMode, NowPlaying, NotificationGroup, DeviceGlance, ActionTile, ActionDef, ActionId } from "../types.slint";
+import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
+import { PhoneItem, LinkStatus, PresenceMode, NowPlaying, NotificationGroup, DeviceGlance, ActionTile, ActionDef, ActionId, MediaActionItem, QueueTrack, MediaSessionItem, LyricsState, SleepTimerState } from "../types.slint";
 import { Rise, Card, EdgeFade } from "../components/decor.slint";
 import { Morph } from "../components/morph.slint";
+import { PlayerArtwork } from "../components/player/artwork.slint";
+import { LyricsPanel } from "../components/player/lyrics-panel.slint";
 import { PhoneSwitcher, PhoneMenu } from "phone-switcher.slint";
 import { DeviceGlancePanel } from "device-glance.slint";
 import { NotificationStack } from "notification-stack.slint";
 import { Hero } from "hero.slint";
 import { ActionGrid, CommandBar, TileRect } from "launcher.slint";
 import { NowPlayingBar } from "now-playing.slint";
+import { FullPlayer } from "full-player.slint";
 import { ActionPage } from "action-page.slint";
 import { MessageCenter } from "messages-page.slint";
 
@@ -23,6 +27,13 @@ export component HomeScreen {
     in property <[PhoneItem]> phones;
     in property <int> active;
     in property <NowPlaying> now-playing;
+    in-out property <bool> full-player-open;
+    in property <bool> media-lyrics-enabled;
+    in property <[MediaActionItem]> media-actions;
+    in property <[QueueTrack]> media-queue;
+    in property <[MediaSessionItem]> media-sessions;
+    in property <LyricsState> media-lyrics;
+    in property <SleepTimerState> media-sleep-timer;
     in property <[NotificationGroup]> notifications;
     in property <int> notification-total;
     // El celular no da permiso de leer sus notificaciones.
@@ -46,6 +57,21 @@ export component HomeScreen {
     callback media-previous();
     callback media-like();
     callback media-seek(float);
+    callback media-seek-ms(int);
+    callback media-jump(int);
+    callback media-volume(int);
+    callback media-full-open(bool);
+    callback media-toggle-lyrics();
+    callback media-action(string);
+    callback media-toggle-shuffle();
+    callback media-cycle-repeat();
+    callback media-set-speed(float);
+    callback media-skip-to(string);
+    callback media-load-sessions();
+    callback media-use-session(string);
+    callback media-copy();
+    callback media-open-app();
+    callback media-set-sleep-timer(string);
 
     callback dismiss-notification(string);
     callback dismiss-group(string);
@@ -68,6 +94,9 @@ export component HomeScreen {
     // Abre una acción como si se hubiera elegido su mosaico (desde la Isla, por ejemplo).
     public function open(id: ActionId) {
         root.close-menu();
+        if root.full-player-open {
+            root.close-full-player();
+        }
         if bar.query != "" {
             bar.clear();
         }
@@ -89,6 +118,60 @@ export component HomeScreen {
     private property <length> content-x: root.main-x + (root.main-width - root.content-width) / 2;
     private property <bool> playing-shown: root.shown && root.linked && root.now-playing.active;
     private property <length> player-room: root.playing-shown ? player.height + Space.s4 * 2 : root.margin;
+    private property <length> full-height: root.height - root.top - root.margin;
+    private property <bool> full-compact: root.content-width < 670px;
+    private property <bool> full-tight: root.full-height < 590px;
+    private property <bool> full-has-queue: root.media-queue.length > 0;
+    // Geometría compartida con FullPlayer: la portada viajera apunta al píxel exacto desde t = 0.
+    private property <length> full-pad-x: root.full-compact ? Space.s5 : Space.s7;
+    private property <length> full-pad-y: root.full-tight ? Space.s4 : Space.s5;
+    private property <length> full-hero-gap: root.full-has-queue ? (root.full-tight ? Space.s3 : Space.s4) : clamp((root.full-height - 460px) * 0.24, Space.s3, Space.s8);
+    private property <length> full-art-size: root.full-has-queue ? (root.full-compact ? clamp(min(root.full-height * 0.24, root.content-width * 0.25), 118px, 156px) : clamp(min(root.full-height * 0.29, root.content-width * 0.25), 144px, 204px)) : clamp(min(root.full-height * 0.35, root.content-width * 0.30), 160px, 252px);
+    private property <length> target-art-x: root.content-x + root.full-pad-x;
+    private property <length> target-art-y: root.top + root.full-pad-y + 36px + root.full-hero-gap;
+    private property <bool> lyrics-shown: root.full-player-open && root.media-lyrics-enabled && root.playing-shown;
+    // Ciclo de vida coreografiado del panel de letra (cero costo cuando está cerrado).
+    private property <bool> lyrics-mounted: false;
+    private property <bool> lyrics-entered: false;
+    private property <bool> lyrics-content: false;
+
+    changed lyrics-shown => {
+        if root.lyrics-shown {
+            root.lyrics-mounted = true;
+            root.lyrics-entered = false;
+            root.lyrics-content = false;
+        } else {
+            root.lyrics-content = false;
+            root.lyrics-entered = false;
+        }
+    }
+
+    // Espera un pulso para que la columna izquierda empiece a salir antes de deslizar la letra.
+    Timer {
+        interval: 75ms;
+        running: root.lyrics-shown && root.lyrics-mounted && !root.lyrics-entered;
+        triggered => {
+            root.lyrics-entered = true;
+        }
+    }
+
+    // La tarjeta de letra entra primero; luego sube su contenido escalonado.
+    Timer {
+        interval: 150ms;
+        running: root.lyrics-shown && root.lyrics-entered && !root.lyrics-content;
+        triggered => {
+            root.lyrics-content = true;
+        }
+    }
+
+    // Desmonta el panel de letra al terminar su salida: cero costo en memoria cuando está apagado.
+    Timer {
+        interval: 210ms;
+        running: !root.lyrics-shown && root.lyrics-mounted;
+        triggered => {
+            root.lyrics-mounted = false;
+        }
+    }
 
     // ── Estado ─────────────────────────────────────────────────────────────────────────────
     private property <bool> menu-open;
@@ -98,12 +181,26 @@ export component HomeScreen {
     private property <bool> page-open;
     private property <ActionDef> page-def;
     private property <TileRect> page-from;
+    // Hoja corta abierta dentro del reproductor completo (0 = ninguna).
+    private property <int> full-picker: 0;
 
     changed shown => {
         if root.shown {
-            bar.focus-input();
+            if root.full-player-open {
+                player-keys.focus();
+            } else {
+                bar.focus-input();
+            }
         } else {
             root.menu-open = false;
+        }
+    }
+
+    changed full-player-open => {
+        if root.full-player-open {
+            player-keys.focus();
+        } else if root.shown && !root.page-open {
+            bar.focus-input();
         }
     }
 
@@ -116,7 +213,34 @@ export component HomeScreen {
         bar.focus-input();
     }
 
+    function open-full-player() {
+        if !root.playing-shown {
+            return;
+        }
+        root.close-menu();
+        if root.page-open {
+            root.page-open = false;
+        }
+        root.full-player-open = true;
+        root.media-full-open(true);
+        player-keys.focus();
+    }
+
+    function close-full-player() {
+        if !root.full-player-open {
+            return;
+        }
+        root.full-picker = 0;
+        root.full-player-open = false;
+        root.media-full-open(false);
+        bar.focus-input();
+    }
+
     function launch(def: ActionDef, rect: TileRect) {
+        if root.full-player-open {
+            root.full-player-open = false;
+            root.media-full-open(false);
+        }
         root.selected = -1;
         root.page-def = def;
         if root.page-open {
@@ -157,6 +281,8 @@ export component HomeScreen {
     function escape() {
         if root.menu-open {
             root.close-menu();
+        } else if root.full-player-open {
+            root.close-full-player();
         } else if root.page-open {
             root.close-page();
         } else if bar.query != "" {
@@ -179,79 +305,216 @@ export component HomeScreen {
         }
     }
 
-    // ── Izquierda: el celular de un vistazo y sus notificaciones ───────────────────────────
-    Rise {
+    // Atajos de teclado con el reproductor completo abierto (§5 de full-player.md).
+    player-keys := FocusScope {
+        width: 0;
+        height: 0;
+        enabled: root.full-player-open;
+        key-pressed(event) => {
+            if !root.full-player-open {
+                return reject;
+            }
+            if event.text == Key.Escape {
+                if root.full-picker != 0 {
+                    root.full-picker = 0;
+                } else {
+                    root.close-full-player();
+                }
+                return accept;
+            }
+            if event.text == " " {
+                root.media-toggle();
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                root.media-jump(-5000);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                root.media-jump(5000);
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.media-volume(clamp(root.now-playing.volume + 5, 0, 100));
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.media-volume(clamp(root.now-playing.volume - 5, 0, 100));
+                return accept;
+            }
+            if event.text == "l" || event.text == "L" {
+                root.media-like();
+                return accept;
+            }
+            if event.text == "y" || event.text == "Y" {
+                root.media-toggle-lyrics();
+                return accept;
+            }
+            if event.text == "n" || event.text == "N" {
+                root.media-next();
+                return accept;
+            }
+            if event.text == "p" || event.text == "P" {
+                root.media-previous();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // ── Izquierda: el celular de un vistazo y sus notificaciones (o la letra) ──────────────
+    rail-box := Rectangle {
         x: root.margin;
         y: root.top;
         width: root.rail-width;
-        shown: root.shown;
-        index: 1;
+        height: root.height - root.top - root.margin;
+        opacity: 1;
+        visible: self.opacity > 0;
 
-        Card {
-            height: root.height - root.top - root.margin;
-
-            VerticalLayout {
-                padding: Space.s5;
-                padding-top: Space.s6;
-                spacing: Space.s6;
-
-                DeviceGlancePanel {
-                    vertical-stretch: 0;
-                    phone: root.phone;
-                    glance: root.glance;
-                    linked: root.linked;
-                    cycle-ringer => {
-                        root.cycle-ringer();
-                    }
-                    toggle-dnd => {
-                        root.toggle-dnd();
-                    }
-                    ring => {
-                        root.ring-phone();
-                    }
-                    toggle-clipboard => {
-                        root.toggle-clipboard();
+        states [
+            hidden when root.lyrics-shown: {
+                x: root.margin - 26px;
+                opacity: 0;
+                in {
+                    animate x, opacity {
+                        duration: Motion.short * 0.75;
+                        easing: ease-in;
                     }
                 }
-
-                Rectangle {
-                    height: 1px;
-                    vertical-stretch: 0;
-                    background: Theme.hairline;
+                out {
+                    animate x {
+                        delay: 75ms;
+                        duration: Motion.medium;
+                        easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                    }
+                    animate opacity {
+                        delay: 75ms;
+                        duration: Motion.medium;
+                        easing: ease-out;
+                    }
                 }
+            }
+        ]
 
-                NotificationStack {
-                    vertical-stretch: 1;
-                    groups: root.notifications;
-                    total: root.notification-total;
-                    linked: root.linked;
-                    no-access: root.notifications-blocked;
-                    opacity: root.linked ? 1 : 0.5;
-                    animate opacity { duration: Motion.medium; }
-                    dismiss-item(key) => {
-                        root.dismiss-notification(key);
+        Rise {
+            width: parent.width;
+            height: parent.height;
+            shown: root.shown;
+            index: 1;
+
+            Card {
+                height: root.height - root.top - root.margin;
+
+                VerticalLayout {
+                    padding: Space.s5;
+                    padding-top: Space.s6;
+                    spacing: Space.s6;
+
+                    DeviceGlancePanel {
+                        vertical-stretch: 0;
+                        phone: root.phone;
+                        glance: root.glance;
+                        linked: root.linked;
+                        cycle-ringer => {
+                            root.cycle-ringer();
+                        }
+                        toggle-dnd => {
+                            root.toggle-dnd();
+                        }
+                        ring => {
+                            root.ring-phone();
+                        }
+                        toggle-clipboard => {
+                            root.toggle-clipboard();
+                        }
                     }
-                    dismiss-group(app) => {
-                        root.dismiss-group(app);
+
+                    Rectangle {
+                        height: 1px;
+                        vertical-stretch: 0;
+                        background: Theme.hairline;
                     }
-                    open-chat(key) => {
-                        root.open-chat(key);
-                    }
-                    clear-all => {
-                        root.clear-notifications();
+
+                    NotificationStack {
+                        vertical-stretch: 1;
+                        groups: root.notifications;
+                        total: root.notification-total;
+                        linked: root.linked;
+                        no-access: root.notifications-blocked;
+                        opacity: root.linked ? 1 : 0.5;
+                        animate opacity { duration: Motion.medium; }
+                        dismiss-item(key) => {
+                            root.dismiss-notification(key);
+                        }
+                        dismiss-group(app) => {
+                            root.dismiss-group(app);
+                        }
+                        open-chat(key) => {
+                            root.open-chat(key);
+                        }
+                        clear-all => {
+                            root.clear-notifications();
+                        }
                     }
                 }
             }
         }
     }
 
+    // Panel de letra: solo existe mientras está activo o animando su salida (cero costo cerrado).
+    if root.lyrics-mounted: Rectangle {
+        x: root.margin - 26px;
+        y: root.top;
+        width: root.rail-width;
+        height: root.height - root.top - root.margin;
+        opacity: 0;
+
+        states [
+            visible when root.lyrics-entered: {
+                x: root.margin;
+                opacity: 1;
+                in {
+                    animate x {
+                        duration: Motion.medium;
+                        easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                    }
+                    animate opacity {
+                        duration: Motion.short;
+                        easing: ease-out;
+                    }
+                }
+                out {
+                    animate x, opacity {
+                        duration: Motion.short * 0.75;
+                        easing: ease-in;
+                    }
+                }
+            }
+        ]
+
+        LyricsPanel {
+            width: parent.width;
+            height: parent.height;
+            lyrics: root.media-lyrics;
+            tint: root.now-playing.tint;
+            tint-2: root.now-playing.tint-2;
+            shown: root.lyrics-content;
+            seek-ms(ms) => {
+                root.media-seek-ms(ms);
+            }
+            close => {
+                root.media-toggle-lyrics();
+            }
+        }
+    }
+
     // ── Centro: encabezado, búsqueda y acciones ──────────────────────────────────────────
-    // Se apartan mientras una acción ocupa su lugar.
+    // Se apartan mientras una acción o el reproductor completo ocupan su lugar.
     main := Rectangle {
-        opacity: root.page-open ? 0 : 1;
+        opacity: root.page-open || root.full-player-open ? 0 : 1;
         animate opacity {
-            delay: root.page-open ? 0 : 180ms;
-            duration: root.page-open ? Motion.short : Motion.medium;
+            delay: root.page-open || root.full-player-open ? 0 : 180ms;
+            duration: root.page-open || root.full-player-open ? Motion.short : Motion.medium;
             easing: ease-out;
         }
 
@@ -411,13 +674,17 @@ export component HomeScreen {
         }
     }
 
-    // ── Abajo: lo que suena ─────────────────────────────────────────────────────────────
+    // ── Abajo: lo que suena (debajo del Morph para un relevo limpio sin parpadeo al cerrar) ─
     player := NowPlayingBar {
         width: min(root.main-width - Space.s4, 720px);
         x: root.main-x + (root.main-width - self.width) / 2;
         y: root.height - self.height - Space.s4;
         shown: root.playing-shown;
+        expanded: root.full-player-open || (full-morph.busy && !full-morph.reveal-origin);
         track: root.now-playing;
+        expand => {
+            root.open-full-player();
+        }
         toggle => {
             root.media-toggle();
         }
@@ -433,6 +700,143 @@ export component HomeScreen {
         seek(f) => {
             root.media-seek(f);
         }
+        volume(v) => {
+            root.media-volume(v);
+        }
+    }
+
+    // ── Reproductor completo, creciendo desde el flotante ────────────────────────────────
+    full-morph := Morph {
+        x: root.content-x;
+        y: root.top;
+        width: root.content-width;
+        height: root.full-height;
+        from-x: player.x;
+        from-y: player.y;
+        from-width: player.width;
+        from-height: player.height;
+        from-radius: 26px;
+        radius: Radius.card;
+        tinted: true;
+        from-fill: Theme.surface-raised;
+        tinted-fill: Theme.surface;
+        tint: root.now-playing.tint;
+        tint-2: root.now-playing.tint-2;
+        open: root.full-player-open && root.playing-shown;
+
+        // Cero costo cerrado: el reproductor completo solo existe mientras está en pantalla.
+        if full-morph.busy: FullPlayer {
+            width: full-morph.width;
+            height: full-morph.height;
+            track: root.now-playing;
+            shown: full-morph.settled;
+            artwork-ready: full-morph.landed;
+            pad-x: root.full-pad-x;
+            pad-y: root.full-pad-y;
+            hero-gap: root.full-hero-gap;
+            art-size: root.full-art-size;
+            lyrics-enabled: root.media-lyrics-enabled;
+            actions: root.media-actions;
+            queue: root.media-queue;
+            sessions: root.media-sessions;
+            sleep-timer: root.media-sleep-timer;
+            picker-kind <=> root.full-picker;
+            close => {
+                root.close-full-player();
+            }
+            toggle => {
+                root.media-toggle();
+            }
+            next => {
+                root.media-next();
+            }
+            previous => {
+                root.media-previous();
+            }
+            like => {
+                root.media-like();
+            }
+            seek(f) => {
+                root.media-seek(f);
+            }
+            jump(ms) => {
+                root.media-jump(ms);
+            }
+            volume(v) => {
+                root.media-volume(v);
+            }
+            toggle-lyrics => {
+                root.media-toggle-lyrics();
+            }
+            invoke-action(id) => {
+                root.media-action(id);
+            }
+            toggle-shuffle => {
+                root.media-toggle-shuffle();
+            }
+            cycle-repeat => {
+                root.media-cycle-repeat();
+            }
+            set-speed(rate) => {
+                root.media-set-speed(rate);
+            }
+            skip-to(id) => {
+                root.media-skip-to(id);
+            }
+            load-sessions => {
+                root.media-load-sessions();
+            }
+            use-session(app) => {
+                root.media-use-session(app);
+            }
+            copy-track => {
+                root.media-copy();
+            }
+            open-app => {
+                root.media-open-app();
+            }
+            set-sleep-timer(choice) => {
+                root.media-set-sleep-timer(choice);
+            }
+        }
+    }
+
+    // Portada viajera: sincronizada con Morph al abrir (520 ms) y al cerrar (380 ms); al
+    // asentarse cede el lugar al píxel exacto de la portada interactiva del reproductor completo.
+    if full-morph.busy: PlayerArtwork {
+        x: player.x + Space.s3 + 2px;
+        y: player.y + (player.height - 64px) / 2;
+        width: 64px;
+        height: self.width;
+        radius: 15px;
+        visible: !full-morph.landed;
+        art: root.now-playing.art-large.width > 0 ? root.now-playing.art-large : root.now-playing.art;
+        tint: root.now-playing.tint;
+        tint-2: root.now-playing.tint-2;
+        playing: root.now-playing.playing;
+        placeholder-size: full-morph.expanded ? 56px : 26px;
+        show-equalizer: false;
+
+        states [
+            expanded when full-morph.expanded: {
+                x: root.target-art-x;
+                y: root.target-art-y;
+                width: root.full-art-size;
+                radius: 8px;
+                in {
+                    animate x, y, width, radius {
+                        duration: full-morph.grow-duration;
+                        easing: cubic-bezier(0.3, 1.12, 0.4, 1);
+                    }
+                }
+                out {
+                    animate x, y, width, radius {
+                        duration: full-morph.shrink-duration;
+                        easing: cubic-bezier(0.5, 0, 0.2, 1);
+                    }
+                }
+            }
+        ]
     }
 
     // ── Arriba a la izquierda: el celular al mando ─────────────────────────────────────────

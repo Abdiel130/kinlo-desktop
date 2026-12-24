@@ -1,6 +1,6 @@
 [package]
 name = "kinlo"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Hub de escritorio de Kinlo: controla tu celular Android desde la PC, solo en red local y con el celular cerca."
@@ -19,6 +19,8 @@ if-addrs = "0.15.0"
 log = "0.4.35"
 # Íconos y fotos que manda el celular (PNG de 64 px).
 png = "0.18.1"
+# Portadas de la música (JPEG de hasta 256 px). Ya entra al binario con Slint: no suma peso.
+zune-jpeg = "0.5"
 qrcode = { version = "0.14", default-features = false }
 rcgen = "0.14.7"
 rustls = { version = "0.23.47", default-features = false, features = ["ring", "std"] }
@@ -79,7 +81,14 @@ tokio = { version = "1.54.1", features = ["rt", "net", "time", "io-util", "sync"
 
 # Para que una conexión rechazada falle al instante en Windows (ver `transport`).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_System_IO"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinSock",
+    "Win32_System_DataExchange",
+    "Win32_System_IO",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+] }
 # Avisos del centro de notificaciones para las notificaciones del celular.
 windows = { version = "0.62.2", features = [
     "Data_Xml_Dom",

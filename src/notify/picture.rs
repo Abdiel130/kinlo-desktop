@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Abdiel Chávez
-//! Las imágenes pequeñas que manda el celular (íconos de apps y fotos de remitentes): PNG en
-//! base64 que se decodifican una vez, en el hilo de red, a pixeles RGBA listos para la UI y para
-//! las notificaciones del sistema.
+//! Las imágenes pequeñas que manda el celular (íconos de apps, fotos de remitentes y portadas):
+//! PNG o JPEG en base64 que se decodifican una vez, en el hilo de red, a pixeles RGBA listos para
+//! la UI y para las notificaciones del sistema.
 
 use std::io::Cursor;
 use std::sync::Arc;
 
 use data_encoding::BASE64;
 
-/// El lado más grande que se acepta. El celular manda 64 px; algo mucho mayor es un error.
-const MAX_SIDE: u32 = 256;
+/// El lado más grande que se acepta. El celular manda 64 px (íconos) o 256 px (portadas); algo
+/// mucho mayor es un error.
+const MAX_SIDE: u32 = 512;
 /// Memoria que puede usar el decodificador por imagen.
 const DECODE_BUDGET: usize = 1 << 20;
 
@@ -34,6 +35,8 @@ pub enum PictureError {
     Base64,
     #[error("PNG inválido: {0}")]
     Png(String),
+    #[error("JPEG inválido: {0}")]
+    Jpeg(String),
     #[error("imagen de {0}x{1}, demasiado grande")]
     TooLarge(u32, u32),
 }
@@ -73,6 +76,39 @@ impl Picture {
         buffer.truncate(frame.buffer_size());
         let rgba = to_rgba(&buffer, frame.color_type)
             .ok_or_else(|| PictureError::Png(format!("color {:?}", frame.color_type)))?;
+        Ok(Self {
+            width,
+            height,
+            rgba: rgba.into(),
+        })
+    }
+
+    /// Una portada: JPEG en base64.
+    pub fn from_base64_jpeg(text: &str) -> Result<Self, PictureError> {
+        use zune_jpeg::zune_core::colorspace::ColorSpace;
+        use zune_jpeg::zune_core::options::DecoderOptions;
+
+        let bytes = BASE64
+            .decode(text.trim().as_bytes())
+            .map_err(|_| PictureError::Base64)?;
+        let options = DecoderOptions::default()
+            .jpeg_set_out_colorspace(ColorSpace::RGBA)
+            .set_max_width(MAX_SIDE as usize)
+            .set_max_height(MAX_SIDE as usize);
+        let mut decoder = zune_jpeg::JpegDecoder::new_with_options(Cursor::new(bytes), options);
+        let jpeg = |e: zune_jpeg::errors::DecodeErrors| PictureError::Jpeg(e.to_string());
+        decoder.decode_headers().map_err(jpeg)?;
+        let info = decoder
+            .info()
+            .ok_or_else(|| PictureError::Jpeg("sin cabecera".into()))?;
+        let (width, height) = (u32::from(info.width), u32::from(info.height));
+        if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+            return Err(PictureError::TooLarge(width, height));
+        }
+        let rgba = decoder.decode().map_err(jpeg)?;
+        if rgba.len() != (width * height * 4) as usize {
+            return Err(PictureError::Jpeg(format!("{} bytes", rgba.len())));
+        }
         Ok(Self {
             width,
             height,
@@ -154,11 +190,22 @@ mod tests {
     fn rejects_garbage_and_huge_images() {
         assert!(Picture::from_base64_png("no es base64!").is_err());
         assert!(Picture::from_png(b"\x89PNG nada").is_err());
-        let huge = png_of(png::ColorType::Grayscale, &vec![0; 300], 300, 1);
+        let huge = png_of(png::ColorType::Grayscale, &vec![0; 600], 600, 1);
         assert!(matches!(
             Picture::from_png(&huge),
-            Err(PictureError::TooLarge(300, 1))
+            Err(PictureError::TooLarge(600, 1))
         ));
+        assert!(Picture::from_base64_jpeg(&BASE64.encode(b"\xFF\xD8 nada")).is_err());
+    }
+
+    #[test]
+    fn decodes_a_jpeg_cover() {
+        // JPEG de 8x8 de un solo color (rojo), el más chico posible.
+        let jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAf/AABEIAAgACAMBEQACEQEDEQH/xABgAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsBAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKCxABAAAAAAAAAAAAAAAAAAAAABEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8A/J5/Bj/tBf/Z";
+        let picture = Picture::from_base64_jpeg(jpeg).expect("jpeg");
+        assert_eq!((picture.width, picture.height), (8, 8));
+        assert_eq!(picture.rgba.len(), 8 * 8 * 4);
+        assert!(picture.rgba[0] > 200 && picture.rgba[1] < 60 && picture.rgba[3] == 255);
     }
 
     #[test]

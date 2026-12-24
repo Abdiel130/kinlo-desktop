@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Barra de avance arrastrable, compartida entre el reproductor flotante y el completo.
+
+import { Theme, Motion } from "../../theme.slint";
+
+export component Scrubber {
+    in property <float> progress;
+    in property <color> tint;
+    // La app deja moverse en la canción (una transmisión en vivo no).
+    in property <bool> enabled: true;
+    in property <length> rest-height: 4px;
+    in property <length> hot-height: 6px;
+    in property <length> knob-size: 14px;
+    // Fracción mientras se arrastra; -1 si no. Se actualiza en los eventos del puntero (en lugar
+    // de enlazar con `root.width`) para no cerrar un ciclo de layout con las etiquetas de tiempo
+    // que comparten fila con esta barra.
+    out property <float> preview: root.dragging && root.enabled ? root.dragged : -1;
+    out property <bool> hovered: root.hot;
+    callback seek(float);
+
+    height: max(14px, root.knob-size + 2px);
+
+    private property <bool> dragging: false;
+    private property <float> dragged: 0;
+    private property <bool> hot: root.enabled && (touch.has-hover || root.dragging);
+    private property <float> shown-progress: root.preview >= 0 ? root.preview : root.progress;
+
+    changed enabled => {
+        if !root.enabled {
+            root.dragging = false;
+        }
+    }
+
+    function fraction(x: length) -> float {
+        root.width > 0px ? clamp(x / root.width, 0, 1) : 0
+    }
+
+    track := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: root.hot ? root.hot-height : root.rest-height;
+        border-radius: self.height / 2;
+        background: Theme.text-hi.with-alpha(Theme.dark ? 0.15 : 0.12);
+        animate height {
+            duration: Motion.short;
+            easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+        }
+
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown-progress;
+            border-radius: parent.border-radius;
+            background: root.hot ? root.tint : Theme.text-hi;
+            animate background { duration: Motion.short; }
+            // El avance llega a saltos de un segundo: se suaviza un instante, salvo al arrastrar.
+            animate width {
+                duration: root.preview >= 0 ? 0 : Motion.short;
+                easing: ease-out;
+            }
+        }
+    }
+
+    // La perilla aparece al acercarse.
+    Rectangle {
+        x: root.width * root.shown-progress - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.hot ? root.knob-size : 0;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.text-hi;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000040;
+        animate width {
+            duration: Motion.short;
+            easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+        }
+        animate x {
+            duration: root.preview >= 0 ? 0 : Motion.short;
+            easing: ease-out;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.dragged = root.fraction(self.mouse-x);
+                root.dragging = true;
+            } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                if root.dragging {
+                    root.dragged = root.fraction(self.mouse-x);
+                    root.dragging = false;
+                    root.seek(root.dragged);
+                }
+            } else if event.kind == PointerEventKind.cancel {
+                root.dragging = false;
+            }
+        }
+        moved => {
+            if root.dragging {
+                root.dragged = root.fraction(self.mouse-x);
+            }
+        }
+    }
+}

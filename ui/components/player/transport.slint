@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Controles de transporte compartidos: anterior, reproducir/pausar (papel sobre tinta),
+// siguiente y, cuando la app los permite en el reproductor completo, aleatorio y repetir con
+// indicador de estado activo.
+
+import { Theme, Space, Motion } from "../../theme.slint";
+import { RepeatMode } from "../../types.slint";
+import { IconButton } from "../controls.slint";
+
+// Botón secundario de transporte (aleatorio / repetir) con punto de estado debajo.
+component ModeButton {
+    in property <image> icon;
+    in property <bool> active;
+    in property <color> tint;
+    callback clicked();
+    callback hover-changed(bool);
+
+    private property <bool> is-hovered: btn.hovered;
+    changed is-hovered => {
+        root.hover-changed(self.is-hovered);
+    }
+
+    width: 40px;
+    height: 46px;
+
+    btn := IconButton {
+        x: 0;
+        y: 2px;
+        icon: root.icon;
+        size: 40px;
+        icon-size: 18px;
+        tint: root.active ? root.tint : Theme.text-mid;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 4px;
+        width: root.active ? 4px : 0px;
+        height: 4px;
+        border-radius: 2px;
+        background: root.tint;
+        opacity: root.active ? 1 : 0;
+        animate width {
+            duration: Motion.short;
+            easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+        }
+        animate opacity { duration: Motion.short; }
+    }
+}
+
+export component Transport {
+    in property <bool> playing;
+    in property <bool> can-previous: true;
+    in property <bool> can-next: true;
+    in property <bool> show-extras: false;
+    in property <bool> can-shuffle: false;
+    in property <bool> shuffle: false;
+    in property <bool> can-repeat: false;
+    in property <RepeatMode> repeat-mode: RepeatMode.off;
+    in property <color> tint: Theme.text-hi;
+    // Tamaño grande para el reproductor completo; compacto para el flotante.
+    in property <bool> large: false;
+
+    private property <bool> shuffle-hot: false;
+    private property <bool> repeat-hot: false;
+
+    // Pista de atajo del botón bajo el cursor, para la cabecera del completo.
+    out property <string> hover-tip:
+        play-btn.hovered ? (root.playing ? @tr("Pausar · Espacio") : @tr("Reproducir · Espacio")) :
+        prev-btn.hovered ? @tr("Anterior · P") :
+        next-btn.hovered ? @tr("Siguiente · N") :
+        root.shuffle-hot && root.can-shuffle ? (root.shuffle ? @tr("Aleatorio activo") : @tr("Aleatorio")) :
+        root.repeat-hot && root.can-repeat ? (root.repeat-mode == RepeatMode.one ? @tr("Repetir canción") : root.repeat-mode == RepeatMode.all ? @tr("Repetir lista") : @tr("Repetir")) : "";
+
+    callback previous();
+    callback toggle();
+    callback next();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+
+    private property <length> side-size: root.large ? 44px : 40px;
+    private property <length> side-icon: root.large ? 20px : 18px;
+    private property <length> main-size: root.large ? 58px : 50px;
+    private property <length> main-icon: root.large ? 24px : 22px;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: root.large ? Space.s2 : Space.s1;
+
+        if root.show-extras && root.can-shuffle: VerticalLayout {
+            alignment: center;
+            ModeButton {
+                icon: @image-url("../../icons/shuffle.svg");
+                active: root.shuffle;
+                tint: root.tint;
+                clicked => {
+                    root.toggle-shuffle();
+                }
+                hover-changed(h) => {
+                    root.shuffle-hot = h;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            prev-btn := IconButton {
+                icon: @image-url("../../icons/previous.svg");
+                enabled: root.can-previous;
+                size: root.side-size;
+                icon-size: root.side-icon;
+                tint: Theme.text-hi;
+                clicked => {
+                    root.previous();
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            play-btn := IconButton {
+                icon: root.playing ? @image-url("../../icons/pause.svg") : @image-url("../../icons/play.svg");
+                solid: true;
+                size: root.main-size;
+                icon-size: root.main-icon;
+                clicked => {
+                    root.toggle();
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            next-btn := IconButton {
+                icon: @image-url("../../icons/next.svg");
+                enabled: root.can-next;
+                size: root.side-size;
+                icon-size: root.side-icon;
+                tint: Theme.text-hi;
+                clicked => {
+                    root.next();
+                }
+            }
+        }
+
+        if root.show-extras && root.can-repeat: VerticalLayout {
+            alignment: center;
+            ModeButton {
+                icon: root.repeat-mode == RepeatMode.one ? @image-url("../../icons/repeat-one.svg") : @image-url("../../icons/repeat.svg");
+                active: root.repeat-mode != RepeatMode.off;
+                tint: root.tint;
+                clicked => {
+                    root.cycle-repeat();
+                }
+                hover-changed(h) => {
+                    root.repeat-hot = h;
+                }
+            }
+        }
+    }
+}

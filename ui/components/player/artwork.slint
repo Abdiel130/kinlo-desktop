@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Portada de la canción compartida entre el reproductor flotante y el completo. Muestra la
+// portada con fundido sobre un degradado de sus colores; sin nada encima en el completo.
+
+import { Motion } from "../../theme.slint";
+import { Icon } from "../decor.slint";
+import { Equalizer } from "../equalizer.slint";
+
+export component PlayerArtwork {
+    in property <image> art;
+    in property <color> tint;
+    in property <color> tint-2;
+    in property <bool> playing;
+    in property <length> radius: 15px;
+    in property <length> placeholder-size: 26px;
+    // Las barras van solo en el flotante; en el completo la portada queda limpia.
+    in property <bool> show-equalizer: false;
+
+    private property <image> shown-art: root.art;
+    private property <bool> fresh;
+    changed shown-art => {
+        root.fresh = true;
+    }
+    Timer {
+        interval: 16ms;
+        running: root.fresh;
+        triggered => {
+            root.fresh = false;
+        }
+    }
+
+    Rectangle {
+        border-radius: root.radius;
+        clip: true;
+        background: @linear-gradient(135deg, root.tint 0%, root.tint-2 100%);
+        animate background { duration: Motion.medium; }
+
+        Icon {
+            visible: root.art.width == 0;
+            width: root.placeholder-size;
+            height: root.placeholder-size;
+            source: @image-url("../../icons/music.svg");
+            tint: #ffffff8c;
+        }
+
+        Image {
+            visible: root.art.width > 0;
+            source: root.art;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+            opacity: root.fresh ? 0 : 1;
+            animate opacity { duration: root.fresh ? 0 : Motion.medium; }
+        }
+
+        if root.show-equalizer: Rectangle {
+            x: 6px;
+            y: parent.height - self.height - 6px;
+            width: 22px;
+            height: 18px;
+            border-radius: 6px;
+            background: #0000004d;
+            opacity: root.playing ? 1 : 0;
+            animate opacity { duration: Motion.short; }
+            Equalizer {
+                height: 10px;
+                bar: 2px;
+                gap: 2px;
+                playing: root.playing;
+                color: #ffffff;
+            }
+        }
+    }
+}

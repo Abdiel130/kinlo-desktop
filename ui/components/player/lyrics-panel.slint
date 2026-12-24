@@ -1,0 +1,389 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Panel de letra para la columna izquierda del tablero. Se tiñe con el degradado ambiental de la
+// portada, entra con forma primero y contenido después, resalta la línea actual con transición
+// suave y la desliza al primer tercio; la rueda suelta el seguimiento y «Volver a la línea» lo
+// retoma. Un clic en una línea sincronizada salta a ese instante.
+
+import { Theme, Type, Space, Radius, Motion } from "../../theme.slint";
+import { LyricsState, LyricsStatus, LyricRow } from "../../types.slint";
+import { Label, Lip, EdgeFade, ScrollHint, Rise } from "../decor.slint";
+import { IconButton, Pill } from "../controls.slint";
+import { Equalizer } from "../equalizer.slint";
+
+component LyricLineItem {
+    in property <LyricRow> line;
+    in property <int> index;
+    in property <int> active-index;
+    in property <bool> synced;
+    in property <color> tint;
+    callback jump(int);
+
+    private property <bool> current: root.active-index >= 0 && root.index == root.active-index;
+    private property <bool> past: root.active-index >= 0 && root.index < root.active-index;
+    private property <bool> clickable: root.synced && root.line.has-time;
+
+    height: max(40px, txt.preferred-height + Space.s3);
+
+    // Fondo suave en hover o en la línea actual.
+    Rectangle {
+        border-radius: Radius.chip + 2px;
+        background: touch.has-hover && root.clickable ? Theme.surface-raised.with-alpha(0.55) : root.current ? root.tint.with-alpha(Theme.dark ? 0.11 : 0.08) : transparent;
+        animate background { duration: Motion.short; }
+    }
+
+    // Marca vertical en el borde izquierdo que acompaña a la línea activa.
+    Rectangle {
+        x: 5px;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: root.current ? min(parent.height - 14px, 22px) : 0px;
+        border-radius: 1.5px;
+        background: root.tint;
+        opacity: root.current ? 1 : 0;
+        animate height {
+            duration: Motion.medium;
+            easing: cubic-bezier(0.34, 1.36, 0.5, 1);
+        }
+        animate opacity { duration: Motion.short; }
+    }
+
+    txt := Text {
+        x: root.current ? Space.s4 : Space.s2 + 2px;
+        width: parent.width - Space.s5;
+        height: parent.height;
+        text: root.line.text;
+        font-size: Type.body + 1px;
+        font-weight: root.current ? 600 : 400;
+        color: root.current ? Theme.text-hi : (root.past ? Theme.text-mid : Theme.text-lo);
+        opacity: root.current ? 1 : (root.past ? 0.78 : 0.56);
+        wrap: word-wrap;
+        vertical-alignment: center;
+        animate x {
+            duration: Motion.medium;
+            easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+        }
+        animate color, opacity { duration: Motion.short; }
+    }
+
+    touch := TouchArea {
+        enabled: root.clickable;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => {
+            root.jump(root.line.time-ms);
+        }
+    }
+}
+
+export component LyricsPanel {
+    in property <LyricsState> lyrics;
+    in property <color> tint;
+    in property <color> tint-2;
+    // La forma entra primero; cuando se asienta, el contenido sube escalonado.
+    in property <bool> shown: true;
+    callback seek-ms(int);
+    callback close();
+
+    private property <bool> following: true;
+    private property <int> active: root.lyrics.active-index;
+    private property <string> track: root.lyrics.track-key;
+    private property <bool> synced: root.lyrics.status == LyricsStatus.synced;
+    private property <bool> has-lines: root.lyrics.lines.length > 0 && (root.lyrics.status == LyricsStatus.synced || root.lyrics.status == LyricsStatus.plain);
+    private property <bool> show-resume: !root.following && root.active >= 0 && root.has-lines;
+
+    // Colores del degradado fundidos al cambiar de canción.
+    private property <color> glow-1: root.tint;
+    private property <color> glow-2: root.tint-2;
+    animate glow-1, glow-2 {
+        duration: Motion.medium;
+        easing: ease-in-out;
+    }
+
+    // Altura aproximada de cada fila para ubicar la línea actual en el primer tercio.
+    private property <length> row-step: 46px;
+    private property <length> max-scroll: max(0px, flick.viewport-height - flick.height);
+    private property <length> target-y: root.active >= 0 ? -clamp(root.active * root.row-step - flick.height * 0.3, 0px, root.max-scroll) : 0px;
+
+    changed track => {
+        root.following = true;
+        flick.viewport-y = 0px;
+    }
+
+    changed active => {
+        if root.following && root.has-lines {
+            flick.viewport-y = root.target-y;
+        }
+    }
+
+    Rectangle {
+        border-radius: Radius.card;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.hairline;
+        clip: true;
+
+        // Misma difusión suave que el reproductor completo: 3 paradas limpias + brillo radial.
+        Rectangle {
+            border-radius: Radius.card;
+            background: @linear-gradient(155deg,
+                root.glow-1.with-alpha(Theme.dark ? 0.22 : 0.14) 0%,
+                root.glow-2.with-alpha(Theme.dark ? 0.085 : 0.054) 46%,
+                root.glow-2.with-alpha(0) 100%);
+        }
+
+        Rectangle {
+            private property <length> size: max(max(parent.width, parent.height) * 1.15, 420px);
+            width: self.size;
+            height: self.size;
+            x: parent.width - self.size * 0.62;
+            y: -self.size * 0.44;
+            background: @radial-gradient(circle,
+                root.glow-1.with-alpha(Theme.dark ? 0.19 : 0.105) 0%,
+                root.glow-1.with-alpha(Theme.dark ? 0.125 : 0.070) 16%,
+                root.glow-1.with-alpha(Theme.dark ? 0.056 : 0.032) 34%,
+                root.glow-1.with-alpha(Theme.dark ? 0.015 : 0.009) 52%,
+                root.glow-1.with-alpha(0) 68%,
+                root.glow-1.with-alpha(0) 100%);
+        }
+
+        Lip {
+            y: 0;
+            radius: Radius.card;
+        }
+
+        VerticalLayout {
+            padding: Space.s5;
+            padding-top: Space.s5;
+            padding-bottom: Space.s4;
+            spacing: Space.s3;
+
+            // Cabecera.
+            Rise {
+                shown: root.shown;
+                index: 0;
+                vertical-stretch: 0;
+
+                HorizontalLayout {
+                    spacing: Space.s2;
+                    height: 32px;
+
+                    Label {
+                        text: @tr("LETRA");
+                        color: Theme.text-hi;
+                    }
+
+                    if root.lyrics.status == LyricsStatus.plain: Rectangle {
+                        width: unsynced.preferred-width + Space.s3;
+                        height: 22px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: self.height / 2;
+                        background: Theme.surface-raised.with-alpha(0.75);
+                        border-width: 1px;
+                        border-color: Theme.hairline;
+                        unsynced := Label {
+                            text: @tr("SIN SINCRONIZAR");
+                            font-size: 9px;
+                            color: Theme.text-mid;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+
+                    IconButton {
+                        icon: @image-url("../../icons/close.svg");
+                        size: 32px;
+                        icon-size: 16px;
+                        clicked => {
+                            root.close();
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                vertical-stretch: 0;
+                background: Theme.hairline;
+                opacity: root.shown ? 1 : 0;
+                animate opacity { duration: Motion.short; }
+            }
+
+            // Cuerpo: lista de líneas o mensaje de estado, con fundido entre estados.
+            body := Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                // Lista con seguimiento; entra suave en cuanto llegan las líneas.
+                lines-layer := Rectangle {
+                    opacity: root.shown && root.has-lines ? 1 : 0;
+                    y: root.shown && root.has-lines ? 0px : 10px;
+                    visible: self.opacity > 0;
+                    animate opacity {
+                        duration: Motion.medium;
+                        easing: ease-out;
+                    }
+                    animate y {
+                        duration: Motion.medium;
+                        easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                    }
+
+                    TouchArea {
+                        enabled: root.has-lines;
+                        // La rueda suelta el seguimiento para leer arriba o abajo con calma.
+                        scroll-event(event) => {
+                            if event.delta-y != 0px {
+                                root.following = false;
+                                flick.viewport-y = clamp(flick.viewport-y + event.delta-y, -root.max-scroll, 0px);
+                                return accept;
+                            }
+                            reject
+                        }
+
+                        flick := Flickable {
+                            width: parent.width - 8px;
+                            height: parent.height;
+                            interactive: false;
+                            viewport-height: lines-col.preferred-height + Space.s8;
+
+                            animate viewport-y {
+                                duration: root.following ? Motion.medium : 0ms;
+                                easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                            }
+
+                            lines-col := VerticalLayout {
+                                width: parent.width;
+                                padding-top: Space.s3;
+                                padding-bottom: Space.s8;
+                                spacing: Space.s1;
+
+                                for row[i] in root.lyrics.lines: LyricLineItem {
+                                    line: row;
+                                    index: i;
+                                    active-index: root.active;
+                                    synced: root.synced;
+                                    tint: root.glow-1;
+                                    jump(ms) => {
+                                        root.following = true;
+                                        root.seek-ms(ms);
+                                    }
+                                }
+                            }
+                        }
+
+                        ScrollHint {
+                            x: parent.width - self.width;
+                            y: Space.s2;
+                            height: parent.height - Space.s4;
+                            viewport-y: flick.viewport-y;
+                            viewport-height: flick.viewport-height;
+                        }
+
+                        // Fundidos en los bordes armonizados con el tinte de la tarjeta.
+                        EdgeFade {
+                            y: 0;
+                            width: parent.width;
+                            color: Theme.surface.mix(root.glow-1, Theme.dark ? 0.84 : 0.90);
+                            top: true;
+                            shown: flick.viewport-y < -4px;
+                        }
+
+                        EdgeFade {
+                            y: parent.height - self.height;
+                            width: parent.width;
+                            color: Theme.surface;
+                            top: false;
+                            shown: -flick.viewport-y < root.max-scroll - 4px;
+                        }
+
+                        // Botón para retomar el seguimiento cuando el usuario desplazó a mano.
+                        resume-wrap := Rectangle {
+                            width: resume.width;
+                            height: resume.height;
+                            x: (parent.width - self.width) / 2;
+                            y: root.show-resume ? parent.height - self.height - Space.s2 : parent.height - self.height + 10px;
+                            opacity: root.show-resume ? 1 : 0;
+                            visible: self.opacity > 0;
+                            border-radius: self.height / 2;
+                            background: Theme.surface;
+                            drop-shadow-blur: 18px;
+                            drop-shadow-offset-y: 6px;
+                            drop-shadow-color: Theme.shadow;
+
+                            animate y {
+                                duration: root.show-resume ? Motion.medium : Motion.short * 0.7;
+                                easing: root.show-resume ? cubic-bezier(0.2, 0.9, 0.1, 1) : ease-in;
+                            }
+                            animate opacity { duration: Motion.short; }
+
+                            resume := Pill {
+                                text: @tr("VOLVER A LA LÍNEA");
+                                clicked => {
+                                    root.following = true;
+                                    flick.viewport-y = root.target-y;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Estados sin lista de líneas (cargando, instrumental o sin letra), con transición suave.
+                status-layer := Rectangle {
+                    opacity: root.shown && !root.has-lines ? 1 : 0;
+                    y: root.shown && !root.has-lines ? 0px : 8px;
+                    visible: self.opacity > 0;
+                    animate opacity {
+                        duration: Motion.short;
+                        easing: ease-out;
+                    }
+                    animate y {
+                        duration: Motion.medium;
+                        easing: cubic-bezier(0.2, 0.9, 0.1, 1);
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: Space.s3;
+                        padding: Space.s4;
+
+                        if root.lyrics.status == LyricsStatus.loading: HorizontalLayout {
+                            alignment: center;
+                            Equalizer {
+                                height: 14px;
+                                bar: 3px;
+                                gap: 3px;
+                                playing: true;
+                                color: root.glow-1;
+                            }
+                        }
+
+                        Text {
+                            text: root.lyrics.status == LyricsStatus.loading ? @tr("Buscando letra…") : root.lyrics.status == LyricsStatus.instrumental ? @tr("Instrumental") : @tr("No encontramos la letra de esta canción");
+                            font-size: Type.body;
+                            font-weight: 500;
+                            color: Theme.text-mid;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            // Pie: fuente visible cuando hay letra o instrumental.
+            if root.lyrics.source != "": HorizontalLayout {
+                vertical-stretch: 0;
+                alignment: start;
+                opacity: root.shown ? 1 : 0;
+                animate opacity { duration: Motion.medium; }
+                Label {
+                    text: @tr("LETRA · {}", root.lyrics.source.to-uppercase());
+                    font-size: 10px;
+                    color: Theme.text-lo;
+                }
+            }
+        }
+    }
+}

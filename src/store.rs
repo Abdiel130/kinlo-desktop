@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::identity::Fingerprint;
 
 const PHONES_FILE: &str = "phones.json";
+const PLAYER_PREFS_FILE: &str = "player.json";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -163,6 +164,31 @@ pub fn save_phones(dir: &Path, phones: &Phones) -> Result<(), StoreError> {
         source,
     })?;
     // Las llaves de presencia viven aquí: también es privado.
+    write_private(&path, &bytes)
+}
+
+/// Preferencias locales del reproductor en esta PC (sin contenido del celular).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PlayerPrefs {
+    /// Si el modo letra estaba encendido: se recuerda sin descargar nada hasta abrir el panel.
+    pub lyrics_open: bool,
+}
+
+pub fn load_player_prefs(dir: &Path) -> Result<PlayerPrefs, StoreError> {
+    let path = dir.join(PLAYER_PREFS_FILE);
+    let Some(bytes) = read_file(&path)? else {
+        return Ok(PlayerPrefs::default());
+    };
+    serde_json::from_slice(&bytes).map_err(|source| StoreError::Corrupt { path, source })
+}
+
+pub fn save_player_prefs(dir: &Path, prefs: &PlayerPrefs) -> Result<(), StoreError> {
+    let path = dir.join(PLAYER_PREFS_FILE);
+    let bytes = serde_json::to_vec_pretty(prefs).map_err(|source| StoreError::Corrupt {
+        path: path.clone(),
+        source,
+    })?;
     write_private(&path, &bytes)
 }
 
