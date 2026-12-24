@@ -1437,8 +1437,29 @@ mod tests {
         (app, win)
     }
 
+    /// Pila para las pruebas que montan la ventana completa. Con el perfil `ci` (dependencias
+    /// sin optimizar) Slint gasta más de los 2 MB que da el arnés de pruebas a cada hilo y la
+    /// prueba aborta por desbordamiento de pila aunque no haya recursión.
+    const UI_TEST_STACK: usize = 16 * 1024 * 1024;
+
+    /// Corre `body` en un hilo propio con pila amplia y propaga sus pánicos a la prueba.
+    fn with_big_stack(body: impl FnOnce() + Send + 'static) {
+        let handle = std::thread::Builder::new()
+            .name("ui-test".into())
+            .stack_size(UI_TEST_STACK)
+            .spawn(body)
+            .expect("hilo de prueba de UI");
+        if let Err(panic) = handle.join() {
+            std::panic::resume_unwind(panic);
+        }
+    }
+
     #[test]
     fn scrubber_seek_does_not_recurse_in_mini_or_full_player() {
+        with_big_stack(scrubber_seek_body);
+    }
+
+    fn scrubber_seek_body() {
         let platform = init_platform();
         let (app, win) = sample_window(platform);
 
