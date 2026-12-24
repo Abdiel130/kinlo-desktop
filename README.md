@@ -63,6 +63,11 @@ cargo run              # versión de desarrollo
 cargo build --release  # binario final en target/release/kinlo
 ```
 
+En WSL, `./scripts/run.sh` pregunta si abrir Kinlo en Windows o en Linux, y
+`./scripts/check-windows.sh` corre las revisiones en Windows. El código se queda
+en WSL; en Windows hacen falta Rust, las herramientas de C++ de Visual Studio y
+Git.
+
 ## Documentación
 
 - [Arquitectura](docs/architecture.md): roles, presencia, emparejamiento y

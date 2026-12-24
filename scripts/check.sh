@@ -9,8 +9,8 @@
 #
 # En Linux también pasa clippy sobre el código de Windows (`cfg(windows)`), sin compilador de
 # Microsoft: solo hace falta `rustup target add x86_64-pc-windows-msvc`. No enlaza ni corre las
-# pruebas de Windows; eso lo hace CI en su runner de Windows. Con --ci se salta este paso, porque
-# CI ya tiene ese runner.
+# pruebas de Windows; eso lo hace CI en su runner, o `check-windows.sh` desde WSL.
+# Con --ci se salta este paso, porque CI ya tiene ese runner.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -70,7 +70,14 @@ if [[ $profile == dev && $(uname -s) == Linux ]]; then
     step "Clippy para Windows" windows_clippy
 fi
 
-step "Scripts de shell" bash -n up-version.sh scripts/check.sh scripts/fake-msvc-lib.sh
+# `bash -n` solo revisa el primer archivo que recibe: va uno por uno.
+shell_syntax() {
+    local script
+    for script in up-version.sh scripts/*.sh; do
+        bash -n "$script" || return 1
+    done
+}
+step "Scripts de shell" shell_syntax
 
 echo
 echo "✓ Todo en orden ($((SECONDS - total_start)) s, perfil $profile)."

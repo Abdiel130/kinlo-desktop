@@ -25,6 +25,9 @@ cargo run
 ./scripts/check.sh
 ```
 
+Desde WSL puedes usar `./scripts/run.sh` para elegir entre Windows y Linux, y
+`./scripts/check-windows.sh` para correr las revisiones en Windows.
+
 ## Convenciones
 
 - **Estándares de código**: [CLAUDE.md](CLAUDE.md) es la referencia obligatoria
