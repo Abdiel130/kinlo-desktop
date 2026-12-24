@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Abdiel Chávez
+//
+// Visor ampliado de imágenes y stickers de notificaciones: se abre con la miniatura ya en memoria
+// y Rust la reemplaza por la versión en grande en cuanto llega del celular. ESC o clic fuera lo
+// cierra.
+
+import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
+import { Label, Icon } from "decor.slint";
+import { IconButton, Keycap } from "controls.slint";
+import { HeartbeatDot } from "pulse.slint";
+
+export global MediaViewer {
+    in-out property <bool> open;
+    in-out property <string> id;
+    in-out property <string> title;
+    in-out property <string> caption;
+    in-out property <bool> sticker;
+    in-out property <image> image;
+    in-out property <bool> loading;
+
+    callback open-media(string);
+    callback close-media();
+
+    public function show(id: string, title: string, caption: string, sticker: bool, preview: image) {
+        self.id = id;
+        self.title = title;
+        self.caption = caption;
+        self.sticker = sticker;
+        self.image = preview;
+        self.loading = true;
+        self.open = true;
+        self.open-media(id);
+    }
+
+    public function dismiss() {
+        if self.open {
+            self.open = false;
+            self.id = "";
+            self.loading = false;
+            self.close-media();
+        }
+    }
+}
+
+export component MediaOverlay {
+    private property <bool> open: MediaViewer.open;
+    visible: self.opacity > 0;
+    opacity: root.open ? 1 : 0;
+    animate opacity { duration: Motion.short; easing: ease-out; }
+
+    changed open => {
+        if root.open {
+            keys.focus();
+        }
+    }
+
+    keys := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.open;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                MediaViewer.dismiss();
+                return accept;
+            }
+            reject
+        }
+
+        // Fondo translúcido: clic fuera cierra el visor.
+        Rectangle {
+            background: Theme.bg.with-alpha(0.88);
+            TouchArea {
+                clicked => {
+                    MediaViewer.dismiss();
+                }
+            }
+        }
+
+        VerticalLayout {
+            padding: Space.s6;
+            spacing: Space.s4;
+
+            // Encabezado: quién lo mandó y cómo cerrar.
+            HorizontalLayout {
+                spacing: Space.s3;
+                alignment: stretch;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: MediaViewer.title;
+                        font-size: Type.title;
+                        font-weight: 600;
+                        color: Theme.text-hi;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: Space.s2;
+                        alignment: start;
+                        Label {
+                            text: MediaViewer.sticker ? @tr("STICKER") : @tr("IMAGEN");
+                            font-size: 10px;
+                        }
+                        if MediaViewer.loading: VerticalLayout {
+                            alignment: center;
+                            HeartbeatDot {
+                                size: 5px;
+                                color: Theme.text-mid;
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: Space.s2;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        Keycap {
+                            text: @tr("ESC");
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: @image-url("../icons/close.svg");
+                            size: 36px;
+                            tint: Theme.text-hi;
+                            clicked => {
+                                MediaViewer.dismiss();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Centro: el sticker flota limpio; la foto va en un marco fino.
+            Rectangle {
+                vertical-stretch: 1;
+                max-height: 100000px;
+
+                if MediaViewer.sticker: Rectangle {
+                    width: min(360px, parent.width - Space.s6 * 2);
+                    height: min(360px, parent.height - Space.s4 * 2);
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+
+                    TouchArea { }
+
+                    if MediaViewer.image.width > 0: Image {
+                        source: MediaViewer.image;
+                        width: parent.width;
+                        height: parent.height;
+                        image-fit: contain;
+                    }
+                    if MediaViewer.image.width == 0: Icon {
+                        width: 40px;
+                        height: 40px;
+                        source: @image-url("../icons/image.svg");
+                        tint: Theme.text-lo;
+                    }
+                }
+
+                if !MediaViewer.sticker: Rectangle {
+                    width: min(parent.width - Space.s6 * 2, 920px);
+                    height: parent.height - Space.s2 * 2;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Radius.inner;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.hairline;
+                    drop-shadow-blur: 40px;
+                    drop-shadow-color: #000000.with-alpha(0.32);
+                    clip: true;
+
+                    TouchArea { }
+
+                    if MediaViewer.image.width > 0: Image {
+                        source: MediaViewer.image;
+                        x: Space.s2;
+                        y: Space.s2;
+                        width: parent.width - Space.s2 * 2;
+                        height: parent.height - Space.s2 * 2;
+                        image-fit: contain;
+                    }
+                    if MediaViewer.image.width == 0: Icon {
+                        width: 40px;
+                        height: 40px;
+                        source: @image-url("../icons/image.svg");
+                        tint: Theme.text-lo;
+                    }
+                }
+            }
+
+            // Pie opcional (solo para fotos con texto).
+            if !MediaViewer.sticker && MediaViewer.caption != "": HorizontalLayout {
+                alignment: center;
+                padding-left: Space.s6;
+                padding-right: Space.s6;
+                Text {
+                    max-width: 640px;
+                    text: MediaViewer.caption;
+                    font-size: Type.body;
+                    color: Theme.text-mid;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    max-height: 3 * 22px;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}

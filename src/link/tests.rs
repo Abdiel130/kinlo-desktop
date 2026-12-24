@@ -184,6 +184,7 @@ async fn serve<S>(
                             conversation: true,
                             can_reply: true,
                             avatar: None,
+                            media: None,
                             messages: Vec::new(),
                         },
                         alert: true,

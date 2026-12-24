@@ -237,6 +237,13 @@ export struct NowPlaying {
     sessions: int,
 }
 
+// Tipo de adjunto visual en una notificación o globo de chat.
+export enum NotifMediaKind {
+    none,
+    image,
+    sticker,
+}
+
 // Una notificación del celular.
 export struct NotificationItem {
     // Llave de Android: con ella se descarta o se responde.
@@ -247,6 +254,12 @@ export struct NotificationItem {
     minutes-ago: int,
     // Foto del remitente; vacía si no trae.
     avatar: image,
+    // Adjunto más reciente (foto o sticker); `none` si no trae.
+    media-id: string,
+    media-kind: NotifMediaKind,
+    media-image: image,
+    media-width: int,
+    media-height: int,
     // Es un chat: se atiende en «Mensajes».
     chat: bool,
     can-reply: bool,
@@ -387,6 +400,12 @@ export struct ChatBubble {
     first: bool,
     // Enviado desde aquí; el chat aún no lo muestra en el celular.
     echo: bool,
+    // Foto o sticker del mensaje; `none` si es solo texto.
+    media-id: string,
+    media-kind: NotifMediaKind,
+    media-image: image,
+    media-width: int,
+    media-height: int,
 }
 
 // El chat abierto.

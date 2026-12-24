@@ -12,8 +12,42 @@ pub mod toast;
 
 use std::time::{Duration, Instant};
 
-use crate::protocol::message::{NotifApp, NotifItem, NotifState};
+use crate::protocol::message::{NotifApp, NotifItem, NotifMedia, NotifState};
 pub use picture::{Picture, parse_tint};
+
+/// Tipo de adjunto visual en una notificación o mensaje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaKind {
+    Image,
+    Sticker,
+}
+
+/// Referencia a una imagen o sticker que vive en el celular y se pide bajo demanda.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaRef {
+    pub id: String,
+    pub kind: MediaKind,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl MediaRef {
+    fn from_protocol(media: NotifMedia) -> Option<Self> {
+        if media.id.trim().is_empty() {
+            return None;
+        }
+        let kind = match media.kind.as_str() {
+            "sticker" => MediaKind::Sticker,
+            _ => MediaKind::Image,
+        };
+        Some(Self {
+            id: media.id,
+            kind,
+            width: media.width,
+            height: media.height,
+        })
+    }
+}
 
 /// Un mensaje de un chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +56,7 @@ pub struct ChatLine {
     pub text: String,
     pub at: Instant,
     pub me: bool,
+    pub media: Option<MediaRef>,
 }
 
 /// Una notificación del celular.
@@ -37,6 +72,7 @@ pub struct Notice {
     pub conversation: bool,
     pub can_reply: bool,
     pub avatar: Option<Picture>,
+    pub media: Option<MediaRef>,
     pub messages: Vec<ChatLine>,
 }
 
@@ -107,6 +143,7 @@ impl Notice {
     pub fn from_protocol(item: NotifItem, now: Instant) -> Self {
         Self {
             avatar: picture(item.avatar.as_deref()),
+            media: item.media.and_then(MediaRef::from_protocol),
             at: earlier(now, item.age_ms),
             messages: item
                 .messages
@@ -116,6 +153,7 @@ impl Notice {
                     text: m.text,
                     at: earlier(now, m.age_ms),
                     me: m.me,
+                    media: m.media.and_then(MediaRef::from_protocol),
                 })
                 .collect(),
             key: item.key,
@@ -125,6 +163,24 @@ impl Notice {
             conversation: item.conversation,
             can_reply: item.can_reply,
         }
+    }
+
+    /// El adjunto más reciente de la notificación (el del último mensaje con media o la foto
+    /// propia de la notificación).
+    pub fn latest_media(&self) -> Option<&MediaRef> {
+        self.messages
+            .iter()
+            .rev()
+            .find_map(|m| m.media.as_ref())
+            .or(self.media.as_ref())
+    }
+
+    /// Todos los ids de adjuntos referenciados por esta notificación.
+    pub fn media_ids(&self) -> impl Iterator<Item = &str> {
+        self.media
+            .iter()
+            .chain(self.messages.iter().filter_map(|m| m.media.as_ref()))
+            .map(|m| m.id.as_str())
     }
 
     /// Lo que se ve en una línea: el último mensaje o el texto.
@@ -187,11 +243,18 @@ mod tests {
                 conversation: true,
                 can_reply: true,
                 avatar: Some("no es una imagen".into()),
+                media: None,
                 messages: vec![NotifMessage {
                     sender: "Ana".into(),
                     text: "¿Vienes?".into(),
                     age_ms: 1_000,
                     me: false,
+                    media: Some(NotifMedia {
+                        id: "st1".into(),
+                        kind: "sticker".into(),
+                        width: 512,
+                        height: 512,
+                    }),
                 }],
             },
             now,
@@ -201,6 +264,10 @@ mod tests {
         // Una foto dañada no tumba la notificación: llega sin foto.
         assert!(notice.avatar.is_none());
         assert!(notice.is_chat());
+        assert_eq!(
+            notice.latest_media().map(|m| (m.id.as_str(), m.kind)),
+            Some(("st1", MediaKind::Sticker))
+        );
     }
 
     #[test]

@@ -89,6 +89,17 @@ pub struct BatteryState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct NotifMedia {
+    pub id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NotifMessage {
     pub sender: String,
     pub text: String,
@@ -96,6 +107,8 @@ pub struct NotifMessage {
     pub age_ms: u64,
     #[serde(default)]
     pub me: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<NotifMedia>,
 }
 
 /// Una notificación del celular tal como viaja.
@@ -117,6 +130,8 @@ pub struct NotifItem {
     /// PNG en base64.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<NotifMedia>,
     #[serde(default)]
     pub messages: Vec<NotifMessage>,
 }
@@ -157,6 +172,21 @@ pub struct Keys {
 pub struct Reply {
     pub key: String,
     pub text: String,
+}
+
+/// Pedido de un adjunto de notificación (`notif.media`, PC → cel).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotifMediaRequest {
+    pub id: String,
+    pub size: String,
+}
+
+/// Respuesta de `notif.media` (orden).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotifMediaResult {
+    pub id: String,
+    pub format: String,
+    pub image: String,
 }
 
 // ── Mensajes ────────────────────────────────────────────────────────────────────────────────
@@ -442,6 +472,7 @@ pub enum Message {
     NotifApp(NotifApp),
     NotifDismiss(Keys),
     NotifReply(Reply),
+    NotifMediaRequest(NotifMediaRequest),
     ContactsList,
     MsgSend(SendMessage),
     MediaState(Box<MediaState>),
@@ -490,6 +521,7 @@ impl Message {
             Self::NotifApp(_) => "notif.app",
             Self::NotifDismiss(_) => "notif.dismiss",
             Self::NotifReply(_) => "notif.reply",
+            Self::NotifMediaRequest(_) => "notif.media",
             Self::ContactsList => "contacts.list",
             Self::MsgSend(_) => "msg.send",
             Self::MediaState(_) => "media.state",
@@ -537,6 +569,7 @@ impl Message {
             Self::NotifRemoved(body) | Self::NotifDismiss(body) => to_value(body),
             Self::NotifApp(body) => to_value(body),
             Self::NotifReply(body) => to_value(body),
+            Self::NotifMediaRequest(body) => to_value(body),
             Self::MsgSend(body) => to_value(body),
             Self::MediaState(body) => to_value(body),
             Self::MediaCover(body) => to_value(body),
@@ -595,6 +628,7 @@ impl Message {
             "notif.app" => Self::NotifApp(from_value(body)?),
             "notif.dismiss" => Self::NotifDismiss(from_value(body)?),
             "notif.reply" => Self::NotifReply(from_value(body)?),
+            "notif.media" => Self::NotifMediaRequest(from_value(body)?),
             "contacts.list" => Self::ContactsList,
             "msg.send" => Self::MsgSend(from_value(body)?),
             "media.state" => Self::MediaState(Box::new(from_value(body)?)),
@@ -662,7 +696,26 @@ mod tests {
         assert!(posted.alert);
         assert_eq!(posted.item.age_ms, 1200);
         assert!(posted.item.messages.is_empty());
+        assert!(posted.item.media.is_none());
         assert!(!posted.item.can_reply);
+    }
+
+    #[test]
+    fn notification_media_round_trips() {
+        let req = Message::NotifMediaRequest(NotifMediaRequest {
+            id: "a1b2c3d4".into(),
+            size: "full".into(),
+        });
+        let json = serde_json::to_value(req.envelope(8, None)).expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({"id":8,"type":"notif.media","body":{"id":"a1b2c3d4","size":"full"}})
+        );
+        let res: NotifMediaResult =
+            serde_json::from_str(r#"{"ok":true,"id":"a1b2c3d4","format":"png","image":"AQID"}"#)
+                .expect("resultado");
+        assert_eq!(res.format, "png");
+        assert_eq!(res.image, "AQID");
     }
 
     #[test]

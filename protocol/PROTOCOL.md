@@ -361,6 +361,7 @@ alguna PC conectada.
 | `notif.app` | cel → PC | Una app (ver abajo) |
 | `notif.dismiss` | PC → cel | `{ keys[] }` → `{}` |
 | `notif.reply` | PC → cel | `{ key, text }` → `{}` |
+| `notif.media` | PC → cel | `{ id, size? }` (`"thumb"` \| `"full"`) → `{ id, format, image }` |
 
 - **`notif.state`** llega justo después de `sys.welcome` y cada vez que cambia
   el permiso del celular para leer notificaciones. `access: false` significa
@@ -387,7 +388,9 @@ Una notificación (`item`):
 { "key": "0|com.whatsapp|1|…", "app": "com.whatsapp", "title": "Ana",
   "text": "¿Vienes?", "ageMs": 4200, "conversation": true, "canReply": true,
   "avatar": "base64…",
-  "messages": [ { "sender": "Ana", "text": "¿Vienes?", "ageMs": 4200, "me": false } ] }
+  "media": { "id": "9f2c41d0a1b2c3d4", "kind": "image", "width": 1600, "height": 1200 },
+  "messages": [ { "sender": "Ana", "text": "¿Vienes?", "ageMs": 4200, "me": false,
+                  "media": { "id": "3e7a11b2c4d5e6f7", "kind": "sticker", "width": 512, "height": 512 } } ] }
 ```
 
 | Campo | Descripción |
@@ -398,7 +401,18 @@ Una notificación (`item`):
 | `conversation` | Es un chat (estilo mensajería de Android) |
 | `canReply` | Se puede responder con texto |
 | `avatar` | Opcional: foto del remitente, PNG de 64 px en base64 |
-| `messages` | Opcional: los últimos mensajes del chat (hasta 8), del más viejo al más nuevo. `me` marca los propios |
+| `media` | Opcional: adjunto visual de la notificación (`BigPictureStyle`), con `{ id, kind, width, height }`. `kind` es `"image"` o `"sticker"` |
+| `messages` | Opcional: los últimos mensajes del chat (hasta 8), del más viejo al más nuevo. `me` marca los propios; cada mensaje puede traer su propio `media` |
+
+- **Adjuntos bajo demanda (`notif.media`).** Las fotos y stickers de las
+  notificaciones nunca viajan incrustados en `notif.state` ni `notif.posted`:
+  allí solo va su referencia (`media.id`, tipo y dimensiones). La PC pide los
+  bytes con `notif.media { id, size }` (`"thumb"` por defecto, hasta 360 px
+  para fotos y 256 px para stickers; `"full"` al abrir la vista ampliada, hasta
+  1024 px para fotos y 512 px para stickers). El celular responde `sys.result`
+  con `{ ok: true, id, format, image }`, donde `format` es `"jpeg"` (fotos) o
+  `"png"` (stickers con transparencia) e `image` va en base64. Si la
+  notificación ya se fue o el adjunto salió de caché, responde `not_found`.
 
 Una app: `{ "app": "com.whatsapp", "name": "WhatsApp", "icon": "base64…", "tint": "#25D366" }`.
 `icon` es su ícono en PNG de 64 px; `tint`, su color de acento.

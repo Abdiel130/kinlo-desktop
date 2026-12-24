@@ -9,11 +9,14 @@ use std::sync::Arc;
 
 use data_encoding::BASE64;
 
-/// El lado más grande que se acepta. El celular manda 64 px (íconos) o 256 px (portadas); algo
-/// mucho mayor es un error.
+/// El lado más grande que se acepta en imágenes inline (íconos 64 px, portadas 256 px).
 const MAX_SIDE: u32 = 512;
-/// Memoria que puede usar el decodificador por imagen.
+/// Memoria que puede usar el decodificador por imagen inline.
 const DECODE_BUDGET: usize = 1 << 20;
+/// El lado más grande que se acepta en adjuntos pedidos bajo demanda (hasta 1024 px).
+const MAX_MEDIA_SIDE: u32 = 1280;
+/// Memoria que puede usar el decodificador para un adjunto grande en PNG.
+const MEDIA_DECODE_BUDGET: usize = 8 << 20;
 
 /// Pixeles RGBA de 8 bits, sin premultiplicar. Clonar es barato.
 #[derive(Clone, PartialEq, Eq)]
@@ -37,6 +40,8 @@ pub enum PictureError {
     Png(String),
     #[error("JPEG inválido: {0}")]
     Jpeg(String),
+    #[error("formato de imagen no soportado: {0}")]
+    UnsupportedFormat(String),
     #[error("imagen de {0}x{1}, demasiado grande")]
     TooLarge(u32, u32),
 }
@@ -51,11 +56,19 @@ impl Picture {
     }
 
     pub fn from_png(bytes: &[u8]) -> Result<Self, PictureError> {
+        Self::from_png_limited(bytes, MAX_SIDE, DECODE_BUDGET)
+    }
+
+    fn from_png_limited(
+        bytes: &[u8],
+        max_side: u32,
+        decode_budget: usize,
+    ) -> Result<Self, PictureError> {
         let png = |e: png::DecodingError| PictureError::Png(e.to_string());
         let mut decoder = png::Decoder::new_with_limits(
             Cursor::new(bytes),
             png::Limits {
-                bytes: DECODE_BUDGET,
+                bytes: decode_budget,
             },
         );
         // Paletas, grises y 16 bits terminan como 8 bits por canal.
@@ -65,7 +78,7 @@ impl Picture {
             let info = reader.info();
             (info.width, info.height)
         };
-        if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+        if width == 0 || height == 0 || width > max_side || height > max_side {
             return Err(PictureError::TooLarge(width, height));
         }
         let size = reader
@@ -85,16 +98,32 @@ impl Picture {
 
     /// Una portada: JPEG en base64.
     pub fn from_base64_jpeg(text: &str) -> Result<Self, PictureError> {
-        use zune_jpeg::zune_core::colorspace::ColorSpace;
-        use zune_jpeg::zune_core::options::DecoderOptions;
-
         let bytes = BASE64
             .decode(text.trim().as_bytes())
             .map_err(|_| PictureError::Base64)?;
+        Self::from_jpeg_limited(&bytes, MAX_SIDE)
+    }
+
+    /// Un adjunto de notificación (`"jpeg"` o `"png"` en base64), hasta 1280 px por lado.
+    pub fn from_media_base64(format: &str, text: &str) -> Result<Self, PictureError> {
+        let bytes = BASE64
+            .decode(text.trim().as_bytes())
+            .map_err(|_| PictureError::Base64)?;
+        match format {
+            "jpeg" => Self::from_jpeg_limited(&bytes, MAX_MEDIA_SIDE),
+            "png" => Self::from_png_limited(&bytes, MAX_MEDIA_SIDE, MEDIA_DECODE_BUDGET),
+            other => Err(PictureError::UnsupportedFormat(other.to_owned())),
+        }
+    }
+
+    fn from_jpeg_limited(bytes: &[u8], max_side: u32) -> Result<Self, PictureError> {
+        use zune_jpeg::zune_core::colorspace::ColorSpace;
+        use zune_jpeg::zune_core::options::DecoderOptions;
+
         let options = DecoderOptions::default()
             .jpeg_set_out_colorspace(ColorSpace::RGBA)
-            .set_max_width(MAX_SIDE as usize)
-            .set_max_height(MAX_SIDE as usize);
+            .set_max_width(max_side as usize)
+            .set_max_height(max_side as usize);
         let mut decoder = zune_jpeg::JpegDecoder::new_with_options(Cursor::new(bytes), options);
         let jpeg = |e: zune_jpeg::errors::DecodeErrors| PictureError::Jpeg(e.to_string());
         decoder.decode_headers().map_err(jpeg)?;
@@ -102,7 +131,7 @@ impl Picture {
             .info()
             .ok_or_else(|| PictureError::Jpeg("sin cabecera".into()))?;
         let (width, height) = (u32::from(info.width), u32::from(info.height));
-        if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+        if width == 0 || height == 0 || width > max_side || height > max_side {
             return Err(PictureError::TooLarge(width, height));
         }
         let rgba = decoder.decode().map_err(jpeg)?;
@@ -224,5 +253,17 @@ mod tests {
         assert_eq!(parse_tint("#25D366"), Some((0x25, 0xD3, 0x66)));
         assert_eq!(parse_tint("25D366"), None);
         assert_eq!(parse_tint("#ñ5D366"), None);
+    }
+
+    #[test]
+    fn decodes_larger_media_and_rejects_unknown_formats() {
+        let large_png = png_of(png::ColorType::Grayscale, &vec![42; 600], 600, 1);
+        let picture =
+            Picture::from_media_base64("png", &BASE64.encode(&large_png)).expect("png grande");
+        assert_eq!((picture.width, picture.height), (600, 1));
+        assert!(matches!(
+            Picture::from_media_base64("webp", &BASE64.encode(&large_png)),
+            Err(PictureError::UnsupportedFormat(_))
+        ));
     }
 }

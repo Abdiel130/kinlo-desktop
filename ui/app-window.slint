@@ -12,8 +12,9 @@ import "fonts/GeistMono-Medium.ttf";
 import "fonts/InstrumentSerif-Italic.ttf";
 
 import { Theme, Type, Space, Motion } from "theme.slint";
-import { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, NowPlaying, RepeatMode, AudioOutputKind, MediaActionItem, QueueTrack, MediaSessionItem, LyricsStatus, LyricRow, LyricsState, SleepTimerKind, SleepTimerState, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient } from "types.slint";
+import { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, NowPlaying, RepeatMode, AudioOutputKind, MediaActionItem, QueueTrack, MediaSessionItem, LyricsStatus, LyricRow, LyricsState, SleepTimerKind, SleepTimerState, NotifMediaKind, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient } from "types.slint";
 import { MessageCenter } from "home/messages-page.slint";
+import { MediaViewer, MediaOverlay } from "components/media-viewer.slint";
 import { ToastWords } from "toast-words.slint";
 import { Island, IslandMode } from "components/island.slint";
 import { PairingScreen } from "pairing-screen.slint";
@@ -23,7 +24,7 @@ import { StatusText } from "home/status-text.slint";
 import { SplashScreen } from "splash-screen.slint";
 import { AboutScreen, AboutButton } from "about-screen.slint";
 
-export { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, Theme, NowPlaying, RepeatMode, AudioOutputKind, MediaActionItem, QueueTrack, MediaSessionItem, LyricsStatus, LyricRow, LyricsState, SleepTimerKind, SleepTimerState, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ActionCatalog, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient, MessageCenter, ToastWords, Ambient }
+export { PairingPhase, DeviceInfo, PhoneItem, LinkStatus, SearchHint, PresenceMode, AboutFacts, LicenseItem, Theme, NowPlaying, RepeatMode, AudioOutputKind, MediaActionItem, QueueTrack, MediaSessionItem, LyricsStatus, LyricRow, LyricsState, SleepTimerKind, SleepTimerState, NotifMediaKind, NotificationGroup, NotificationItem, DeviceGlance, RingerMode, ActionId, ActionDef, ActionTile, ActivityKind, IslandActivity, ActionCatalog, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, NumberChoice, ChannelChoice, Recipient, MessageCenter, MediaViewer, ToastWords, Ambient }
 
 export component AppWindow inherits Window {
     title: @tr("Kinlo");
@@ -480,6 +481,12 @@ export component AppWindow inherits Window {
         clicked => {
             root.toggle-about();
         }
+    }
+
+    // Visor ampliado de imágenes y stickers de notificaciones.
+    MediaOverlay {
+        width: parent.width;
+        height: parent.height;
     }
 
     // El arranque va encima de todo: al final su tinta se vuelve la Isla.

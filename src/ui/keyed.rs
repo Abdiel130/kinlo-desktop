@@ -83,15 +83,20 @@ fn position<T: Keyed + 'static>(model: &VecModel<T>, key: &str) -> Option<usize>
     (0..model.row_count()).find(|&row| model.row_data(row).is_some_and(|data| data.key() == key))
 }
 
-/// Una lista que solo crece al final (los globos de un chat): se agrega lo nuevo sin recrear lo
-/// que ya estaba; si cambió otra cosa, se reemplaza completa.
+/// Una lista que solo crece al final (los globos de un chat): actualiza en su lugar las filas
+/// que cambiaron (por ejemplo al llegar una miniatura) y agrega lo nuevo sin recrear lo que ya
+/// estaba; si se encogió, se reemplaza completa.
 pub fn extend_or_replace<T: Clone + PartialEq + 'static>(model: &VecModel<T>, target: Vec<T>) {
     let count = model.row_count();
-    let same_start = count <= target.len()
-        && (0..count).all(|row| model.row_data(row).as_ref() == target.get(row));
-    if same_start {
-        for item in target.into_iter().skip(count) {
-            model.push(item);
+    if count <= target.len() {
+        for (row, item) in target.into_iter().enumerate() {
+            if row < count {
+                if model.row_data(row).as_ref() != Some(&item) {
+                    model.set_row_data(row, item);
+                }
+            } else {
+                model.push(item);
+            }
         }
     } else {
         model.set_vec(target);

@@ -25,12 +25,15 @@ use super::launcher::Launcher;
 use crate::link::{Command, LinkHandle, OrderError, OrderResult, PhoneStatus, PhoneView};
 use crate::notify::inbox::{Herald, Inbox};
 use crate::notify::toast::{Toast, ToastAction, ToastId, Toaster, Words};
-use crate::notify::{AppMeta, Notice, NotifUpdate, Picture};
-use crate::protocol::message::{ContactBook, Delivery, Keys, Message, Reply, SendMessage};
+use crate::notify::{AppMeta, MediaKind, MediaRef, Notice, NotifUpdate, Picture};
+use crate::protocol::message::{
+    ContactBook, Delivery, Keys, Message, NotifMediaRequest, NotifMediaResult, Reply, SendMessage,
+};
 use crate::{
     ActionId, ActivityKind, Ambient, AppWindow, ChannelChoice, ChatBubble, ChatItem, ChatThread,
-    ContactRow, ContactsState, IslandActivity, MessageCenter, NotificationGroup, NotificationItem,
-    NumberChoice, Recipient, SendProblem, SendState, ToastWords,
+    ContactRow, ContactsState, IslandActivity, MediaViewer, MessageCenter, NotifMediaKind,
+    NotificationGroup, NotificationItem, NumberChoice, Recipient, SendProblem, SendState,
+    ToastWords,
 };
 
 /// Lo que dura la animación de salida antes de barrer las filas que se van.
@@ -81,6 +84,11 @@ enum Pending {
         phone: String,
         name: String,
         channel: String,
+    },
+    NotifMedia {
+        phone: String,
+        id: String,
+        full: bool,
     },
 }
 
@@ -148,6 +156,14 @@ pub struct Hub {
     inboxes: HashMap<String, Inbox>,
     herald: Herald,
     images: Images,
+    /// Miniaturas de adjuntos de notificaciones ya decodificadas, por `(celular, id)`.
+    media_thumbs: HashMap<(String, String), Picture>,
+    /// Última imagen grande abierta en el visor, soltada al cerrar.
+    media_full: Option<((String, String), Picture)>,
+    /// Pedidos de adjuntos en vuelo `(celular, id, full)`.
+    media_in_flight: HashSet<(String, String, bool)>,
+    /// Adjuntos que el celular no pudo entregar, para no insistir en bucle.
+    media_failed: HashSet<(String, String, bool)>,
 
     groups: Rc<VecModel<NotificationGroup>>,
     group_items: HashMap<String, Rc<VecModel<NotificationItem>>>,
@@ -208,6 +224,10 @@ pub fn attach(
         inboxes: HashMap::new(),
         herald: Herald::default(),
         images: Images::default(),
+        media_thumbs: HashMap::new(),
+        media_full: None,
+        media_in_flight: HashSet::new(),
+        media_failed: HashSet::new(),
         groups: Rc::new(VecModel::default()),
         group_items: HashMap::new(),
         chats: Rc::new(VecModel::default()),
@@ -289,6 +309,10 @@ fn wire(window: &AppWindow) {
     center.on_send(|channel, number, text| {
         with_hub(|hub| hub.send_new(&channel, number, &text));
     });
+
+    let viewer = window.global::<MediaViewer>();
+    viewer.on_open_media(|id| with_hub(|hub| hub.open_media(&id)));
+    viewer.on_close_media(|| with_hub(Hub::close_media));
 }
 
 /// Lo que se hizo con un aviso del sistema (en el hilo de la UI).
@@ -327,6 +351,14 @@ fn with_window() -> Option<AppWindow> {
 
 fn rgb((r, g, b): (u8, u8, u8)) -> Color {
     Color::from_rgb_u8(r, g, b)
+}
+
+fn media_kind_of(media: Option<&MediaRef>) -> NotifMediaKind {
+    match media.map(|m| m.kind) {
+        None => NotifMediaKind::None,
+        Some(MediaKind::Image) => NotifMediaKind::Image,
+        Some(MediaKind::Sticker) => NotifMediaKind::Sticker,
+    }
 }
 
 fn minutes_since(at: Instant, now: Instant) -> i32 {
@@ -420,6 +452,7 @@ impl Hub {
             .collect();
         for fp in gone {
             self.inboxes.remove(&fp);
+            self.forget_phone_media(&fp);
             self.toaster.close_phone(&fp);
         }
     }
@@ -445,6 +478,7 @@ impl Hub {
         self.directory = None;
         self.hits.clear();
         self.chosen = None;
+        self.media_full = None;
         self.results.set_vec(Vec::new());
         self.channels.set_vec(Vec::new());
         if let Some(window) = self.window.upgrade() {
@@ -457,6 +491,24 @@ impl Hub {
             center.set_reply_state(SendState::Idle);
             center.set_compose_state(SendState::Idle);
             self.bubbles.set_vec(Vec::new());
+            let viewer = window.global::<MediaViewer>();
+            viewer.set_open(false);
+            viewer.set_id("".into());
+            viewer.set_image(Image::default());
+            viewer.set_loading(false);
+        }
+    }
+
+    fn forget_phone_media(&mut self, phone: &str) {
+        self.media_thumbs.retain(|(fp, _), _| fp != phone);
+        self.media_in_flight.retain(|(fp, _, _)| fp != phone);
+        self.media_failed.retain(|(fp, _, _)| fp != phone);
+        if self
+            .media_full
+            .as_ref()
+            .is_some_and(|((fp, _), _)| fp == phone)
+        {
+            self.media_full = None;
         }
     }
 
@@ -495,6 +547,7 @@ impl Hub {
         }
         if matches!(update, NotifUpdate::Gone) {
             self.inboxes.remove(phone);
+            self.forget_phone_media(phone);
         } else {
             self.inboxes
                 .entry(phone.to_owned())
@@ -613,13 +666,29 @@ impl Hub {
 
     // ── Modelos ──────────────────────────────────────────────────────────────────────────
 
-    fn item_of(images: &mut Images, notice: &Notice, now: Instant) -> NotificationItem {
+    fn item_of(
+        images: &mut Images,
+        thumbs: &HashMap<(String, String), Picture>,
+        phone: &str,
+        notice: &Notice,
+        now: Instant,
+    ) -> NotificationItem {
+        let media = notice.latest_media();
+        let media_image = media
+            .and_then(|m| thumbs.get(&(phone.to_owned(), m.id.clone())))
+            .map(|p| images.get(p))
+            .unwrap_or_default();
         NotificationItem {
             key: notice.key.clone().into(),
             title: notice.title.clone().into(),
             text: notice.preview().into(),
             minutes_ago: minutes_since(notice.at, now),
             avatar: images.get_opt(notice.avatar.as_ref()),
+            media_id: media.map(|m| m.id.as_str()).unwrap_or_default().into(),
+            media_kind: media_kind_of(media),
+            media_image,
+            media_width: media.map_or(0, |m| i32::try_from(m.width).unwrap_or(0)),
+            media_height: media.map_or(0, |m| i32::try_from(m.height).unwrap_or(0)),
             chat: notice.is_chat(),
             can_reply: notice.can_reply,
             leaving: false,
@@ -630,20 +699,32 @@ impl Hub {
     pub fn refresh(&mut self) {
         let now = Instant::now();
         let empty = Inbox::default();
+        let active_phone = self.active.clone().unwrap_or_default();
         let inbox = self
             .active
             .as_ref()
             .and_then(|fp| self.inboxes.get(fp))
             .unwrap_or(&empty);
         let images = &mut self.images;
+        let thumbs = &self.media_thumbs;
         let mut pending = false;
+        let mut wanted_thumbs = Vec::new();
+        let mut alive_media = HashSet::new();
 
         let mut groups = Vec::new();
         for group in inbox.groups() {
             let items: Vec<NotificationItem> = group
                 .notices
                 .iter()
-                .map(|notice| Self::item_of(images, notice, now))
+                .map(|notice| {
+                    for id in notice.media_ids() {
+                        alive_media.insert(id.to_owned());
+                    }
+                    if let Some(media) = notice.latest_media() {
+                        wanted_thumbs.push(media.id.clone());
+                    }
+                    Self::item_of(images, thumbs, &active_phone, notice, now)
+                })
                 .collect();
             let model = Rc::clone(
                 self.group_items
@@ -690,6 +771,15 @@ impl Hub {
         if pending {
             self.sweeper
                 .start(TimerMode::SingleShot, SWEEP_AFTER, || with_hub(Hub::sweep));
+        }
+        if !active_phone.is_empty() {
+            self.media_thumbs
+                .retain(|(fp, id), _| fp != &active_phone || alive_media.contains(id));
+            self.media_failed
+                .retain(|(fp, id, _)| fp != &active_phone || alive_media.contains(id));
+            for id in wanted_thumbs {
+                self.request_media(&active_phone, &id, false);
+            }
         }
         self.refresh_thread(now);
         self.images.prune();
@@ -775,28 +865,56 @@ impl Hub {
         if center.get_thread() != thread {
             center.set_thread(thread);
         }
-        let bubbles = self.bubbles_of(&notice, now);
+        let active_phone = self.active.clone().unwrap_or_default();
+        let mut wanted = Vec::new();
+        for msg in &notice.messages {
+            if let Some(media) = &msg.media {
+                wanted.push(media.id.clone());
+            }
+        }
+        if notice.messages.is_empty()
+            && let Some(media) = &notice.media
+        {
+            wanted.push(media.id.clone());
+        }
+        if !active_phone.is_empty() {
+            for id in wanted {
+                self.request_media(&active_phone, &id, false);
+            }
+        }
+        let bubbles = self.bubbles_of(&active_phone, &notice, now);
         keyed::extend_or_replace(&self.bubbles, bubbles);
     }
 
     /// Los globos de un chat: lo que trae la notificación y, al final, lo que se respondió desde
     /// aquí y el chat aún no muestra.
-    fn bubbles_of(&mut self, notice: &Notice, now: Instant) -> Vec<ChatBubble> {
-        let mut lines: Vec<(String, String, bool, Instant, bool)> = if notice.messages.is_empty() {
-            vec![(
-                notice.title.clone(),
-                notice.text.clone(),
-                false,
-                notice.at,
-                false,
-            )]
-        } else {
-            notice
-                .messages
-                .iter()
-                .map(|m| (m.sender.clone(), m.text.clone(), m.me, m.at, false))
-                .collect()
-        };
+    fn bubbles_of(&mut self, phone: &str, notice: &Notice, now: Instant) -> Vec<ChatBubble> {
+        let mut lines: Vec<(String, String, bool, Instant, bool, Option<MediaRef>)> =
+            if notice.messages.is_empty() {
+                vec![(
+                    notice.title.clone(),
+                    notice.text.clone(),
+                    false,
+                    notice.at,
+                    false,
+                    notice.media.clone(),
+                )]
+            } else {
+                notice
+                    .messages
+                    .iter()
+                    .map(|m| {
+                        (
+                            m.sender.clone(),
+                            m.text.clone(),
+                            m.me,
+                            m.at,
+                            false,
+                            m.media.clone(),
+                        )
+                    })
+                    .collect()
+            };
         // Un eco que el chat ya muestra como propio sobra.
         if let Some(echoes) = self.echoes.get_mut(&notice.key) {
             echoes.retain(|(text, _)| {
@@ -808,15 +926,20 @@ impl Hub {
             lines.extend(
                 echoes
                     .iter()
-                    .map(|(text, at)| (String::new(), text.clone(), true, *at, true)),
+                    .map(|(text, at)| (String::new(), text.clone(), true, *at, true, None)),
             );
         }
         let mut previous: Option<(String, bool)> = None;
         lines
             .into_iter()
-            .map(|(sender, text, me, at, echo)| {
+            .map(|(sender, text, me, at, echo, media)| {
                 let first = previous.as_ref() != Some(&(sender.clone(), me));
                 previous = Some((sender.clone(), me));
+                let media_image = media
+                    .as_ref()
+                    .and_then(|m| self.media_thumbs.get(&(phone.to_owned(), m.id.clone())))
+                    .map(|p| self.images.get(p))
+                    .unwrap_or_default();
                 ChatBubble {
                     sender: sender.into(),
                     text: text.into(),
@@ -824,9 +947,152 @@ impl Hub {
                     minutes_ago: minutes_since(at, now),
                     first,
                     echo,
+                    media_id: media
+                        .as_ref()
+                        .map(|m| m.id.as_str())
+                        .unwrap_or_default()
+                        .into(),
+                    media_kind: media_kind_of(media.as_ref()),
+                    media_image,
+                    media_width: media
+                        .as_ref()
+                        .map_or(0, |m| i32::try_from(m.width).unwrap_or(0)),
+                    media_height: media
+                        .as_ref()
+                        .map_or(0, |m| i32::try_from(m.height).unwrap_or(0)),
                 }
             })
             .collect()
+    }
+
+    // ── Adjuntos de notificaciones ───────────────────────────────────────────────────────
+
+    fn request_media(&mut self, phone: &str, id: &str, full: bool) {
+        if id.is_empty() || !self.active_connected() {
+            return;
+        }
+        let key = (phone.to_owned(), id.to_owned());
+        if !full && self.media_thumbs.contains_key(&key) {
+            return;
+        }
+        if full
+            && self
+                .media_full
+                .as_ref()
+                .is_some_and(|(cached, _)| cached == &key)
+        {
+            return;
+        }
+        let flight = (phone.to_owned(), id.to_owned(), full);
+        if self.media_in_flight.contains(&flight) || self.media_failed.contains(&flight) {
+            return;
+        }
+        self.media_in_flight.insert(flight);
+        self.order(
+            phone,
+            Message::NotifMediaRequest(NotifMediaRequest {
+                id: id.to_owned(),
+                size: if full { "full" } else { "thumb" }.to_owned(),
+            }),
+            Pending::NotifMedia {
+                phone: phone.to_owned(),
+                id: id.to_owned(),
+                full,
+            },
+        );
+    }
+
+    fn open_media(&mut self, id: &str) {
+        let Some(phone) = self.active.clone() else {
+            return;
+        };
+        let key = (phone.clone(), id.to_owned());
+        if let Some((_, picture)) = self.media_full.as_ref().filter(|(k, _)| k == &key) {
+            let image = self.images.get(picture);
+            if let Some(window) = self.window.upgrade() {
+                let viewer = window.global::<MediaViewer>();
+                viewer.set_image(image);
+                viewer.set_loading(false);
+            }
+            return;
+        }
+        let failed = self
+            .media_failed
+            .contains(&(phone.clone(), id.to_owned(), true));
+        if failed || !self.active_connected() {
+            if let Some(window) = self.window.upgrade() {
+                window.global::<MediaViewer>().set_loading(false);
+            }
+            return;
+        }
+        self.request_media(&phone, id, true);
+    }
+
+    fn close_media(&mut self) {
+        self.media_full = None;
+        if let Some(window) = self.window.upgrade() {
+            let viewer = window.global::<MediaViewer>();
+            viewer.set_image(Image::default());
+            viewer.set_loading(false);
+        }
+    }
+
+    fn notif_media_done(&mut self, phone: &str, id: &str, full: bool, result: OrderResult) {
+        self.media_in_flight
+            .remove(&(phone.to_owned(), id.to_owned(), full));
+        let decoded = result
+            .map_err(|e| e.to_string())
+            .and_then(|value| {
+                serde_json::from_value::<NotifMediaResult>(value).map_err(|e| e.to_string())
+            })
+            .and_then(|res| {
+                Picture::from_media_base64(&res.format, &res.image).map_err(|e| e.to_string())
+            });
+        let is_active = self.active.as_deref() == Some(phone);
+        match decoded {
+            Ok(picture) => {
+                let key = (phone.to_owned(), id.to_owned());
+                if full {
+                    let image = self.images.get(&picture);
+                    self.media_full = Some((key, picture));
+                    if is_active && let Some(window) = self.window.upgrade() {
+                        let viewer = window.global::<MediaViewer>();
+                        if viewer.get_open() && viewer.get_id().as_str() == id {
+                            viewer.set_image(image);
+                            viewer.set_loading(false);
+                        }
+                    }
+                } else {
+                    if is_active && let Some(window) = self.window.upgrade() {
+                        let viewer = window.global::<MediaViewer>();
+                        if viewer.get_open()
+                            && viewer.get_id().as_str() == id
+                            && viewer.get_image().size().width == 0
+                        {
+                            viewer.set_image(self.images.get(&picture));
+                        }
+                    }
+                    self.media_thumbs.insert(key, picture);
+                    if is_active {
+                        self.refresh();
+                    }
+                }
+            }
+            Err(error) => {
+                log::info!("no se pudo cargar adjunto de notificación {id}: {error}");
+                self.media_failed
+                    .insert((phone.to_owned(), id.to_owned(), full));
+                if full
+                    && is_active
+                    && let Some(window) = self.window.upgrade()
+                {
+                    let viewer = window.global::<MediaViewer>();
+                    if viewer.get_open() && viewer.get_id().as_str() == id {
+                        viewer.set_loading(false);
+                    }
+                }
+            }
+        }
     }
 
     fn reply_from_page(&mut self, key: &str, text: &str) {
@@ -1116,6 +1382,9 @@ impl Hub {
                 name,
                 channel,
             } => self.send_done(&phone, &name, &channel, result),
+            Pending::NotifMedia { phone, id, full } => {
+                self.notif_media_done(&phone, &id, full, result);
+            }
         }
     }
 

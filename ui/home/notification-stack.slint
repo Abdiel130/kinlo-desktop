@@ -7,10 +7,11 @@
 // Un chat se responde desde «Mensajes», a un clic.
 
 import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
-import { NotificationGroup, NotificationItem } from "../types.slint";
+import { NotifMediaKind, NotificationGroup, NotificationItem } from "../types.slint";
 import { Label, Icon, ScrollHint, EdgeFade } from "../components/decor.slint";
 import { TextButton } from "../components/controls.slint";
 import { Format } from "../components/format.slint";
+import { MediaViewer } from "../components/media-viewer.slint";
 
 // Ícono de la app; mientras no llega, una campana sobre su color.
 component AppBadge {
@@ -250,13 +251,73 @@ component ItemRow {
                         }
                     }
                 }
-                Text {
+                if root.item.text != "" || root.item.media-kind == NotifMediaKind.none: Text {
                     text: root.item.text;
                     font-size: Type.small;
                     color: Theme.text-mid;
                     wrap: word-wrap;
                     overflow: elide;
                     max-height: 3 * 18px;
+                }
+
+                // Vista previa de foto o sticker dentro de la notificación expandida.
+                if root.item.media-kind == NotifMediaKind.sticker: HorizontalLayout {
+                    alignment: start;
+                    padding-top: Space.s1;
+                    Rectangle {
+                        width: 88px;
+                        height: 88px;
+                        border-radius: 10px;
+                        background: sticker-touch.has-hover ? Theme.surface.with-alpha(0.6) : transparent;
+                        animate background { duration: Motion.micro; }
+
+                        if root.item.media-image.width > 0: Image {
+                            source: root.item.media-image;
+                            width: parent.width - 4px;
+                            height: parent.height - 4px;
+                            image-fit: contain;
+                        }
+                        if root.item.media-image.width == 0: Icon {
+                            width: 22px;
+                            height: 22px;
+                            source: @image-url("../icons/image.svg");
+                            tint: Theme.text-lo;
+                        }
+                        sticker-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                MediaViewer.show(root.item.media-id, root.item.title, "", true, root.item.media-image);
+                            }
+                        }
+                    }
+                }
+                if root.item.media-kind == NotifMediaKind.image: Rectangle {
+                    height: root.item.media-width > 0 && root.item.media-height > 0 ? clamp(self.width * root.item.media-height / root.item.media-width, 96px, 168px) : 132px;
+                    border-radius: 10px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: photo-touch.has-hover ? Theme.text-lo : Theme.hairline;
+                    clip: true;
+                    animate border-color { duration: Motion.micro; }
+
+                    if root.item.media-image.width > 0: Image {
+                        source: root.item.media-image;
+                        width: parent.width;
+                        height: parent.height;
+                        image-fit: cover;
+                    }
+                    if root.item.media-image.width == 0: Icon {
+                        width: 22px;
+                        height: 22px;
+                        source: @image-url("../icons/image.svg");
+                        tint: Theme.text-lo;
+                    }
+                    photo-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            MediaViewer.show(root.item.media-id, root.item.title, root.item.text, false, root.item.media-image);
+                        }
+                    }
                 }
             }
         }
@@ -443,12 +504,45 @@ export component NotificationCard {
                             overflow: elide;
                         }
                         Text {
-                            text: root.latest.text;
+                            text: root.latest.text != "" ? root.latest.text : root.latest.media-kind == NotifMediaKind.sticker ? @tr("Sticker") : root.latest.media-kind == NotifMediaKind.image ? @tr("Imagen") : "";
                             font-size: Type.small;
                             color: Theme.text-mid;
                             wrap: word-wrap;
                             overflow: elide;
                             max-height: 2 * 18px;
+                        }
+                    }
+                    if root.latest.media-kind != NotifMediaKind.none: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            private property <bool> is-sticker: root.latest.media-kind == NotifMediaKind.sticker;
+                            width: 42px;
+                            height: 42px;
+                            border-radius: 8px;
+                            background: self.is-sticker ? transparent : Theme.surface;
+                            border-width: self.is-sticker ? 0 : 1px;
+                            border-color: thumb-touch.has-hover ? Theme.text-lo : Theme.hairline;
+                            clip: !self.is-sticker;
+                            animate border-color { duration: Motion.micro; }
+
+                            if root.latest.media-image.width > 0: Image {
+                                source: root.latest.media-image;
+                                width: parent.width;
+                                height: parent.height;
+                                image-fit: parent.is-sticker ? contain : cover;
+                            }
+                            if root.latest.media-image.width == 0: Icon {
+                                width: 16px;
+                                height: 16px;
+                                source: @image-url("../icons/image.svg");
+                                tint: Theme.text-lo;
+                            }
+                            thumb-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    MediaViewer.show(root.latest.media-id, root.latest.title, root.latest.text, parent.is-sticker, root.latest.media-image);
+                                }
+                            }
                         }
                     }
                 }

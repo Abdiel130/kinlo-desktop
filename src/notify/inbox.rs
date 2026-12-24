@@ -153,6 +153,7 @@ mod tests {
             conversation: app == "chat",
             can_reply: false,
             avatar: None,
+            media: None,
             messages: Vec::new(),
         }
     }

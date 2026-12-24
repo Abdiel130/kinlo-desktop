@@ -7,6 +7,31 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+Ahora las fotos y stickers que te mandan por chat se ven directo en la
+PC, tanto en el aviso de la notificación como en la conversación de
+Mensajes. Con un clic abres cualquier foto en grande sin tocar el celular,
+y Kinlo solo pide cada imagen cuando de verdad la va a mostrar.
+
+### Added
+- **Fotos y stickers en las notificaciones**: al expandir un aviso de chat
+  aparece la vista previa de la foto o el sticker más reciente, y las
+  notificaciones que traen una imagen propia también la muestran.
+- **Imágenes dentro del chat**: en Mensajes, las fotos aparecen enmarcadas
+  dentro del globo junto con su pie de foto, y los stickers flotan limpios
+  sin caja, como en el celular. Los mensajes que solo traen una imagen ya
+  no se pierden.
+- **Visor ampliado**: un clic en cualquier foto o sticker lo abre en
+  grande al momento con la miniatura y la cambia por la versión en alta
+  calidad en cuanto llega del celular. Se cierra con `ESC` o haciendo clic
+  fuera.
+
+### Changed
+- **Imágenes que no pesan**: cada imagen se pide una sola vez, la versión
+  grande solo al ampliarla y se suelta al cerrar el visor. Si el celular
+  ya no tiene la imagen, Kinlo deja de pedirla en vez de insistir. Los
+  globos del chat se actualizan en su lugar al llegar una miniatura, sin
+  parpadeos ni saltos.
+
 ## [0.5.0] - 2026-12-23
 
 El reproductor del tablero ahora muestra la música real de tu celular y se

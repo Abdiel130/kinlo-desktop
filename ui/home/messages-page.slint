@@ -8,11 +8,12 @@
 // `MessageCenter` y la UI solo decide cómo se ve y qué palabras usa.
 
 import { Theme, Type, Space, Radius, Motion } from "../theme.slint";
-import { ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, Recipient, ChannelChoice, NumberChoice } from "../types.slint";
+import { NotifMediaKind, ChatItem, ChatBubble, ChatThread, SendState, SendProblem, ContactsState, ContactRow, Recipient, ChannelChoice, NumberChoice } from "../types.slint";
 import { Label, Icon, EdgeFade, ScrollHint, Card, Lip } from "../components/decor.slint";
 import { Pill, IconButton, Keycap, TextButton, Segment } from "../components/controls.slint";
 import { HeartbeatDot } from "../components/pulse.slint";
 import { Format } from "../components/format.slint";
+import { MediaViewer } from "../components/media-viewer.slint";
 import { Leaving, Avatar } from "notification-stack.slint";
 
 // Lo que comparten Rust y la pantalla de «Mensajes».
@@ -218,17 +219,26 @@ component ChatRow {
 }
 
 // Un globo. Los propios son papel sobre tinta, como todo lo «encendido»; los ajenos, superficie.
+// Los stickers flotan limpios sin caja; las fotos van enmarcadas dentro del globo y se amplían al
+// hacer clic.
 component Bubble {
     in property <ChatBubble> bubble;
     in property <bool> group;
     in property <color> tint;
     in property <length> limit;
+    in property <string> chat-title;
 
     // Entra subiendo un poco, una sola vez.
     private property <bool> arrived;
     init => {
         self.arrived = true;
     }
+
+    private property <bool> is-sticker: root.bubble.media-kind == NotifMediaKind.sticker;
+    private property <bool> is-image: root.bubble.media-kind == NotifMediaKind.image;
+    private property <string> media-owner: root.bubble.sender != "" ? root.bubble.sender : root.chat-title;
+    private property <length> photo-w: min(root.limit - 8px, 260px);
+    private property <length> photo-h: root.bubble.media-width > 0 && root.bubble.media-height > 0 ? clamp(self.photo-w * root.bubble.media-height / root.bubble.media-width, 108px, 260px) : 168px;
 
     height: column.preferred-height;
 
@@ -253,7 +263,109 @@ component Bubble {
             overflow: elide;
         }
 
-        HorizontalLayout {
+        // Sticker: flota limpio, sin globo de fondo.
+        if root.is-sticker: HorizontalLayout {
+            alignment: root.bubble.me ? end : start;
+            Rectangle {
+                width: 136px;
+                height: 136px;
+                border-radius: 14px;
+                background: sticker-touch.has-hover ? Theme.surface-raised.with-alpha(0.55) : transparent;
+                animate background { duration: Motion.micro; }
+
+                if root.bubble.media-image.width > 0: Image {
+                    source: root.bubble.media-image;
+                    width: parent.width - 8px;
+                    height: parent.height - 8px;
+                    image-fit: contain;
+                }
+                if root.bubble.media-image.width == 0: Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: 14px;
+                    background: Theme.surface-raised.with-alpha(0.5);
+                    border-width: 1px;
+                    border-color: Theme.hairline;
+                    Icon {
+                        width: 26px;
+                        height: 26px;
+                        source: @image-url("../icons/image.svg");
+                        tint: Theme.text-lo;
+                    }
+                }
+                sticker-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        MediaViewer.show(root.bubble.media-id, root.media-owner, "", true, root.bubble.media-image);
+                    }
+                }
+            }
+        }
+
+        // Foto (con o sin pie de foto).
+        if root.is-image: HorizontalLayout {
+            alignment: root.bubble.me ? end : start;
+            Rectangle {
+                width: root.photo-w + 8px;
+                height: photo-col.preferred-height;
+                border-top-left-radius: !root.bubble.me && !root.bubble.first ? 6px : 16px;
+                border-top-right-radius: root.bubble.me && !root.bubble.first ? 6px : 16px;
+                border-bottom-left-radius: root.bubble.me ? 16px : 6px;
+                border-bottom-right-radius: root.bubble.me ? 6px : 16px;
+                background: root.bubble.me ? Theme.text-hi : Theme.surface-raised;
+                border-width: root.bubble.me ? 0 : 1px;
+                border-color: Theme.hairline;
+                opacity: root.bubble.echo ? 0.82 : 1;
+
+                photo-col := VerticalLayout {
+                    padding: 4px;
+                    spacing: 0;
+
+                    Rectangle {
+                        width: root.photo-w;
+                        height: root.photo-h;
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        clip: true;
+
+                        if root.bubble.media-image.width > 0: Image {
+                            source: root.bubble.media-image;
+                            width: parent.width;
+                            height: parent.height;
+                            image-fit: cover;
+                        }
+                        if root.bubble.media-image.width == 0: Icon {
+                            width: 26px;
+                            height: 26px;
+                            source: @image-url("../icons/image.svg");
+                            tint: Theme.text-lo;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                MediaViewer.show(root.bubble.media-id, root.media-owner, root.bubble.text, false, root.bubble.media-image);
+                            }
+                        }
+                    }
+
+                    if root.bubble.text != "": HorizontalLayout {
+                        padding-left: Space.s2;
+                        padding-right: Space.s2;
+                        padding-top: Space.s2;
+                        padding-bottom: Space.s1;
+                        Text {
+                            text: root.bubble.text;
+                            font-size: Type.small + 1px;
+                            color: root.bubble.me ? Theme.bg : Theme.text-hi;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Solo texto.
+        if !root.is-sticker && !root.is-image: HorizontalLayout {
             alignment: root.bubble.me ? end : start;
             Rectangle {
                 // Un poco de holgura: sin ella, el ancho exacto a veces parte la última palabra.
@@ -535,6 +647,7 @@ component ThreadPanel {
                         group: root.thread.group;
                         tint: root.thread.tint;
                         limit: list.width * 0.78;
+                        chat-title: root.thread.title;
                     }
                 }
             }
